@@ -91,6 +91,29 @@ way to get a hook it depends on.
 7. **Dropping skills.** A flag on `install` that removes the generated stubs a
    named install did not select, or a separate command. Could be its own plan
 
+**Settled 2026-12-07.** The owner read the recommendations above and asked for the
+plan to be implemented, so each recommendation stands, and the decisions that had
+none are settled here so the work can start. Each is open to change at review:
+
+1. The second candidate. A file written by an install narrowed to named skills
+   carries one more stamp key that says so. A stub with that key renders its check
+   and its repair with its own name. A file is judged against the render its own
+   stamp names, so a full check does not call a carried stub drifted, and a full
+   install's files stay byte-identical to today's
+2. The stamp key. A global install does not remove a local copy whose stamp says
+   it came from a named install, whatever its kind
+3. Such a copy beside a global one is not `stale`. It reads on its own content,
+   and the check notes that the global copy loads beside it
+4. As written, with a fallback: an artifact that is installed nowhere resolves as
+   the host does today
+5. The skip stays
+6. `pkgskills check` judges, for a host with a carried file at the repository,
+   the skills present at some location, and everything for any other host. A
+   repository whose only carried stub was deleted has no carried file left, so it
+   gets the full check and its failure
+7. Not here. Dropping skills deletes files on a rule that needs its own design, so
+   it is left for a plan of its own
+
 ### Out of scope
 
 - Path aliasing, directories at a target, and case-insensitive names, which are
