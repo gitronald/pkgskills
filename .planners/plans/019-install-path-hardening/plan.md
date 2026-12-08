@@ -5,7 +5,7 @@ status: active
 branch: feature/019-install-path-hardening
 created: 2026-12-07T20:19:26-08:00
 concluded:
-pr:
+pr: https://github.com/gitronald/pkgskills/pull/42
 ---
 
 # Harden install and check against aliased and odd paths
@@ -118,3 +118,4 @@ Log as not real.
   - Finding 8 changes one pinned result: a copy missing for one harness is judged where the other harness holds its own.
   - One real host was run with a repository rules directory linked to the home's, the layout that deleted its rules before: the global install kept both and the check read ok.
   - Not verified: a volume that ignores case. The test stands a link in for it, which exercises the same comparison.
+- **2026-12-07T21:06:26-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/42
