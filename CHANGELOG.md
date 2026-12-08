@@ -50,6 +50,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The note a local install prints for a stub a global copy shadows no longer says
   to remove it: a repository may carry that stub on purpose.
 
+### Fixed
+
+- A global install run in a repository whose `.claude` or `.agents` directory
+  links to the global one deleted the files it had just written, taking the
+  repository's path for a second copy. Two paths that reach one file now count as
+  one, in the install, the removal of stale and renamed copies, and `--check`.
+- A previous name that reaches a current file (through a link, or by case on a
+  volume that ignores it) no longer removes that file or reads `stale`.
+- A directory or a dangling link at a global path no longer counts as a global
+  install, which had made a correct local copy read `stale` with a `remove:` line.
+- `install --force` on a target that is a directory raised `IsADirectoryError`
+  after writing the files before it. It is now refused before the first write,
+  and `--check` prints a `blocked:` line in place of `overwrite:`.
+- An install refuses a target that is a different artifact's file reached through
+  a link, with or without `--force`, and `--check` says so on a `blocked:` line.
+- A declared line's key with padding or a leading `#` is refused at declaration.
+  It was appended again by every install.
+- Appending a declared line uses the ending of the file's last line, and rewriting
+  one keeps that line's own, where both used to rewrite the file with `\n`.
+- `permissions --local --apply` refuses a local settings file that links to the
+  user-wide one.
+- A flagless `--check` judges a copy one harness is missing at the location
+  another harness holds its own, so the repair restores it there.
+- `pkgskills check` asks a one-mode host's `extra_checks` for that mode, as the
+  host's own check does.
+- A global-only host whose CLI is off `PATH` is no longer told to re-run with
+  `--local`.
+
 ## [0.6.4] - 2026-11-13
 
 ### Changed

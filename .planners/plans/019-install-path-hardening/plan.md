@@ -1,11 +1,11 @@
 ---
 id: 19
 slug: install-path-hardening
-status: active
+status: done
 branch: feature/019-install-path-hardening
 created: 2026-12-07T20:19:26-08:00
-concluded:
-pr:
+concluded: 2026-12-07T21:12:13-08:00
+pr: https://github.com/gitronald/pkgskills/pull/42
 ---
 
 # Harden install and check against aliased and odd paths
@@ -110,3 +110,34 @@ Log as not real.
   - Base: `dev` at `6f68eca`
   - Worktree: `.worktrees/019-install-path-hardening`
   - PR: pending
+- **2026-12-07T21:06:20-08:00** — All ten findings reproduced as failing tests, then fixed. None was closed as not real.
+  - `same_file` is the shared test: two paths that both exist and are one file on disk. Removal of stale and renamed copies, the check's rows, the shadow and loads-beside notes, and the guard all ask it.
+  - The guard refuses, with or without force and before any write, a directory at a target and a target that is another artifact's file. `ForeignArtifactError` carries `forceable`, and the check prints `blocked:` for a directory.
+  - Finding 2 was fixed at removal and at the check, not at validation: a host may rename a skill by case alone, which is a real rename on a volume that keeps case.
+  - Finding 3: `installed_mode` and `stale_local` ask for a file at the global path. The check's rows still show whatever is there.
+  - Finding 8 changes one pinned result: a copy missing for one harness is judged where the other harness holds its own.
+  - One real host was run with a repository rules directory linked to the home's, the layout that deleted its rules before: the global install kept both and the check read ok.
+  - Not verified: a volume that ignores case. The test stands a link in for it, which exercises the same comparison.
+- **2026-12-07T21:06:26-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/42
+- **2026-12-07T21:06:28-08:00** — Implemented: 2 commits ahead of `dev`.
+- **2026-12-07T21:12:14-08:00** — Close gate: a full review of the branch's diff by a second reader, posted to the PR.
+  - Review follow-up: five findings, all actioned with tests. The one that mattered was a regression in this branch: the guard refused a target that was the same file as the same artifact's copy for another harness, so linked harness directories could install once and never again. It now compares against other artifacts only.
+  - Also fixed: the check's hints now use the guard's own test, so no `repair:` is printed for an install that would be refused; a `blocked:` line names the forced install beside a foreign file; an appended line takes the ending of the file's last line; the guard reads one file identity per path.
+  - Checks at the tip: ruff, format, pyrefly, and the suite (619 passed).
+  - Not verified: a volume that ignores case, Windows, and timing on a network mount.
+
+## Retrospective
+
+- All ten findings were real. They came from a reader that could not run the
+  code, and writing a failing test for each first cost little and meant no fix
+  was written on trust
+- One question, whether two paths are one file on disk, settled the three
+  findings that could delete a file. Comparing paths as written was the common
+  cause
+- The first form of the new guard was too broad and broke a working layout,
+  harness directories linked to each other. The fixtures had no such layout, so
+  the suite passed. A review that ran the old and new code side by side found it
+- Validation was the wrong place for the case-insensitive name: a rename by case
+  alone is legitimate where case is kept. The check belongs where the file is
+- A link stands in for a case-insensitive volume in the tests. That exercises
+  the comparison and not the volume, which stays unverified

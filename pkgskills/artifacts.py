@@ -56,10 +56,13 @@ LineStatus = Literal["ok", "drifted", "missing", "unreadable"]
 class ForeignArtifactError(Exception):
     """A write was refused because the target is not ours to replace."""
 
-    def __init__(self, path: Path, reason: str) -> None:
+    def __init__(self, path: Path, reason: str, *, forceable: bool = True) -> None:
         super().__init__(f"{path}: {reason}")
         self.path = path
         self.reason = reason
+        #: False when ``--force`` would not help: the target cannot be written
+        #: as a file at all, or writing it would write another artifact's file.
+        self.forceable = forceable
 
 
 @dataclass(frozen=True)
@@ -267,6 +270,21 @@ def occupied(path: Path) -> bool:
     return path.is_symlink() or path.exists()
 
 
+def same_file(one: Path, other: Path) -> bool:
+    """True when both paths exist and name one file on disk.
+
+    Two built paths can differ as text and still be one file: a directory above
+    either may be a link to the other's, and a case-insensitive volume folds
+    names that differ only by case. Every decision to remove or overwrite a
+    file asks this first, since a comparison of the paths as written would take
+    one file for two and delete the copy it meant to keep.
+    """
+    try:
+        return one.samefile(other)
+    except OSError:
+        return False
+
+
 def read_plain(path: Path, *, newline: str | None = None) -> str | None:
     """The text of a readable plain file, else ``None``. Never raises.
 
@@ -404,17 +422,37 @@ def check(
     # Re-deriving it per row would re-walk the filesystem for every artifact.
     installed = installed_mode(host, root)
     modes = (mode,) if mode is not None else location_modes(host, root)
+    every = host.placements()
     results: list[Check] = []
+    current = {
+        m: [artifact_path(host, art, m, root, harness) for art, harness in every]
+        for m in modes
+    }
     for art in host.select(names):
         harnesses = host.harnesses_for(art.kind)
+        # Where one harness's copy is missing, it is judged where another
+        # harness holds its own, not at the host's first mode: the repair then
+        # restores the copy beside the one that survived.
+        held = [
+            m
+            for m in modes
+            if any(occupied(artifact_path(host, art, m, root, h)) for h in harnesses)
+        ]
         locations = {
-            harness.name: [
-                m
-                for m in modes
-                if mode is not None
-                or occupied(artifact_path(host, art, m, root, harness))
-            ]
-            or [modes[0]]
+            harness.name: _distinct(
+                host,
+                art,
+                root,
+                harness,
+                [
+                    m
+                    for m in modes
+                    if mode is not None
+                    or occupied(artifact_path(host, art, m, root, harness))
+                ]
+                or held[:1]
+                or [modes[0]],
+            )
             for harness in harnesses
         }
         for m in modes:
@@ -429,7 +467,10 @@ def check(
         for m in modes:
             for harness in harnesses:
                 for name, path in previous_paths(host, art, m, root, harness):
-                    if is_generated(path, host):
+                    # A previous name that reaches a current file is that file.
+                    if is_generated(path, host) and not any(
+                        same_file(path, live) for live in current[m]
+                    ):
                         results.append(
                             Check(
                                 art,
@@ -442,6 +483,25 @@ def check(
                             )
                         )
     return results
+
+
+def _distinct(
+    host: Host, art: Artifact, root: Path, harness: Harness, modes: list[Mode]
+) -> list[Mode]:
+    """``modes`` without the ones whose path is an earlier mode's file.
+
+    A local path that reaches the global file through a link is not a second
+    copy, so it earns no row of its own.
+    """
+    kept: list[Mode] = []
+    for m in modes:
+        path = artifact_path(host, art, m, root, harness)
+        if not any(
+            same_file(path, artifact_path(host, art, earlier, root, harness))
+            for earlier in kept
+        ):
+            kept.append(m)
+    return kept
 
 
 def leftover_previous(
@@ -488,6 +548,16 @@ def _find_line(text: str, key: str) -> tuple[int, str] | None:
     return found
 
 
+def _line_ending(text: str) -> str:
+    """The ending of ``text``'s last terminated line, or ``\\n`` when it has none."""
+    lines = text.splitlines(keepends=True)
+    for raw in reversed(lines):
+        ending = raw[len(raw.rstrip("\r\n")) :]
+        if ending:
+            return ending
+    return "\n"
+
+
 def _read_line(line: Line, root: Path) -> tuple[LineCheck, str]:
     """The verdict for ``line`` and the text it was read from, in one read.
 
@@ -497,7 +567,7 @@ def _read_line(line: Line, root: Path) -> tuple[LineCheck, str]:
     path = line_path(line, root)
     if not occupied(path):
         return LineCheck(line, path, "missing"), ""
-    text = read_plain(path)
+    text = read_plain(path, newline="")
     if text is None:
         return LineCheck(line, path, "unreadable"), ""
     found = _find_line(text, line.key)
@@ -537,10 +607,12 @@ def write_line(line: Line, root: Path, *, force: bool = False) -> LineWrite:
     if before.status == "missing":
         # Absent, or a readable file with no line for the key: anything else
         # was called `unreadable` above.
-        if text and not text.endswith("\n"):
-            text += "\n"
+        # The file's own line ending, kept: the text was read untranslated.
+        eol = _line_ending(text)
+        if text and not text.endswith(("\n", "\r")):
+            text += eol
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text + line.text + "\n", encoding="utf-8")
+        path.write_text(text + line.text + eol, encoding="utf-8", newline="")
         return LineWrite(before, True)
     if not force:
         return LineWrite(before, False)
@@ -548,9 +620,9 @@ def write_line(line: Line, root: Path, *, force: bool = False) -> LineWrite:
     assert found is not None  # `drifted` means this same text has the line
     number = found[0]
     lines = text.splitlines(keepends=True)
-    ends = "\n" if lines[number].endswith("\n") else ""
+    ends = lines[number][len(lines[number].rstrip("\r\n")) :]
     lines[number] = line.text + ends
-    path.write_text("".join(lines), encoding="utf-8")
+    path.write_text("".join(lines), encoding="utf-8", newline="")
     return LineWrite(before, True)
 
 
@@ -589,8 +661,11 @@ def installed_mode(host: Host, root: Path, art: Artifact | None = None) -> Mode 
         for mode in location_modes(host, root):
             for harness in host.harnesses:
                 for found in artifacts:
-                    if harness.supports(found.kind) and occupied(
-                        artifact_path(host, found, mode, root, harness)
+                    # A file, reached through a link or not: a directory or a
+                    # dangling link sits at the path and installs nothing.
+                    if (
+                        harness.supports(found.kind)
+                        and artifact_path(host, found, mode, root, harness).is_file()
                     ):
                         return mode
     return None
@@ -652,7 +727,10 @@ def stale_local(
     if resolved != "global":
         return False
     glob = artifact_path(host, art, "global", root, harness)
-    return occupied(glob) and not root_is_home(root)
+    local = artifact_path(host, art, "local", root, harness)
+    # The global copy has to be a file to supersede anything, and a different
+    # file from the local one.
+    return glob.is_file() and not root_is_home(root) and not same_file(local, glob)
 
 
 def shadowed_skills(host: Host, root: Path, *, names: Sequence[str] = ()) -> list[Path]:
@@ -675,6 +753,8 @@ def shadowed_skills(host: Host, root: Path, *, names: Sequence[str] = ()) -> lis
                 continue
             glob = artifact_path(host, skill, "global", root, harness)
             local = artifact_path(host, skill, "local", root, harness)
+            if same_file(local, glob):
+                continue
             if occupied(glob) and occupied(local):
                 out.append(local)
     return out
@@ -695,9 +775,8 @@ def doubled_carried(host: Host, root: Path, *, names: Sequence[str] = ()) -> lis
         if not harness.both_load(art.kind):
             continue
         local = artifact_path(host, art, "local", root, harness)
-        if is_carried(local, host) and occupied(
-            artifact_path(host, art, "global", root, harness)
-        ):
+        glob = artifact_path(host, art, "global", root, harness)
+        if is_carried(local, host) and occupied(glob) and not same_file(local, glob):
             out.append(local)
     return out
 
@@ -705,10 +784,61 @@ def doubled_carried(host: Host, root: Path, *, names: Sequence[str] = ()) -> lis
 # -- writing -----------------------------------------------------------------
 
 
+def _file_id(path: Path) -> tuple[int, int] | None:
+    """What identifies the file ``path`` reaches, or ``None`` when none is there."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def blocked_reason(
+    host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
+) -> str | None:
+    """Why ``art`` cannot be written at its ``mode`` path, ``--force`` or not.
+
+    ``None`` when it can. Two states block a write. A directory sits where the
+    file goes. Or the path reaches, through a link above it, the file of a
+    different artifact, so the write would replace that one.
+
+    The same artifact's copy for another harness is not a different artifact:
+    the two renders are the same bytes, so harness directories linked together
+    are one file written twice. Nor is a link at the path itself, which a write
+    replaces with a plain file and never follows.
+    """
+    path = artifact_path(host, art, mode, root, harness)
+    if path.is_symlink():
+        return None
+    if path.is_dir():
+        return "a directory, not a file"
+    here = _file_id(path)
+    if here is None:
+        return None
+    for other, other_harness in host.placements():
+        if other is art:
+            continue
+        twin = artifact_path(host, other, mode, root, other_harness)
+        if _file_id(twin) == here:
+            return f"the same file as {twin}, reached through a link"
+    return None
+
+
 def guard(
     host: Host, root: Path, mode: Mode, *, force: bool, names: Sequence[str] = ()
 ) -> None:
-    """Refuse the install if any target is foreign and ``force`` is off."""
+    """Refuse the install if any target is foreign and ``force`` is off.
+
+    Two states are refused with ``force`` on as well, since it cannot help: a
+    directory where the file goes, and a target that is another artifact's file
+    reached through a link. Both are checked for every target before the first
+    write, so a forced install is never left half done by them.
+    """
+    for art, harness in host.placements(names):
+        path = artifact_path(host, art, mode, root, harness)
+        reason = blocked_reason(host, art, mode, root, harness)
+        if reason is not None:
+            raise ForeignArtifactError(path, reason, forceable=False)
     if force:
         return
     for art, harness in host.placements(names):
@@ -767,6 +897,9 @@ def remove_stale_local(
         if not harness.both_load(art.kind):
             continue
         local = artifact_path(host, art, "local", root, harness)
+        # Reached through a link, the local path is the global file itself.
+        if same_file(local, artifact_path(host, art, "global", root, harness)):
+            continue
         # A copy a named install wrote is one the repository carries.
         if is_generated(local, host) and not is_carried(local, host):
             local.unlink()
@@ -786,15 +919,18 @@ def remove_previous(
     something is left as it is.
     """
     removed: list[Path] = []
-    current = {
+    current = [
         artifact_path(host, art, mode, root, harness)
         for art, harness in host.placements()
-    }
+    ]
     for art, harness in host.placements(names):
         for _, path in previous_paths(host, art, mode, root, harness):
-            # Guarded by validate, but the cost of a second check is nothing
-            # next to deleting a file that was just written.
-            if path in current or not is_generated(path, host):
+            # Guarded by validate for names that match as written. On disk a
+            # previous name can still reach a current file, through a link or a
+            # volume that ignores case, and that file was just written.
+            if not is_generated(path, host) or any(
+                same_file(path, live) for live in current
+            ):
                 continue
             path.unlink()
             removed.append(path)

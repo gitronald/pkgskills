@@ -201,12 +201,37 @@ def _repair_hints(
     hints: list[str] = []
     for m in sorted(modes):
         rows_here = [row for row in pending if row.mode == m]
-        foreign = [row.path for row in rows_here if row.status == "foreign"]
+        # What an install would refuse with or without --force, as its guard
+        # does: a directory where a file goes, or another artifact's file.
+        blocked = {
+            row.path: reason
+            for row in rows_here
+            if (
+                reason := install_mod.blocked_reason(
+                    host, row.artifact, m, root, row.harness
+                )
+            )
+        }
+        foreign = [
+            row.path
+            for row in rows_here
+            if row.status == "foreign" and row.path not in blocked
+        ]
         missing = m == line_mode and any(f.status == "missing" for f in fixable)
         # Only the names with a row to repair in this mode: a skill that is
         # healthy where it sits must not be installed a second time elsewhere.
         here = _names_behind(host, names, rows_here)
-        if not foreign and (rows_here or missing):
+        for path, reason in blocked.items():
+            # The install to run afterwards is the forced one when the mode
+            # also holds a file that only --force replaces.
+            after = host.install_command(m, force=bool(foreign), names=here)
+            what = (
+                f"remove the directory at {_relative(path, root)}"
+                if path.is_dir()
+                else f"{_relative(path, root)} is {reason}; remove the link"
+            )
+            hints.append(f"blocked: {what}, then run `{after}`")
+        if not foreign and not blocked and (rows_here or missing):
             hints.append(f"repair: {host.install_command(m, names=here)}")
         if foreign or (m == line_mode and drifted):
             reach: list[str] = []
@@ -400,17 +425,29 @@ def run_install(
     ``names`` narrows the install to those skills and what they need.
     """
     if mode == "global" and shutil.which(host.cli) is None:
+        # A host with no local mode cannot take the second suggestion.
+        other = (
+            "Install it as a tool, or re-run with --local."
+            if host.supports_mode("local")
+            else "Install it as a tool."
+        )
         _err(
             f"warning: `{host.cli}` is not on PATH; a global stub dispatches via "
-            f"bare `{host.cli}`. Install it as a tool, or re-run with --local."
+            f"bare `{host.cli}`. {other}"
         )
     try:
         report = install_mod.install(host, root, mode, force=force, names=names)
     except install_mod.ForeignArtifactError as exc:
-        _err(
-            f"refusing to overwrite {exc.path}: {exc.reason}. "
-            "Re-run with --force to replace it."
-        )
+        if exc.forceable:
+            _err(
+                f"refusing to overwrite {exc.path}: {exc.reason}. "
+                "Re-run with --force to replace it."
+            )
+        else:
+            _err(
+                f"cannot write {exc.path}: {exc.reason}. --force does not "
+                "change that; remove it, then install again."
+            )
         raise typer.Exit(1) from None
     except OSError as exc:
         _err(f"cannot write: {exc}")
@@ -622,6 +659,16 @@ def _permissions_command(app: typer.Typer, host: Host) -> None:
             typer.echo(perms.render_block(rules), nl=False)
             return
 
+        # A local grant is meant to stay in one checkout. Written through a
+        # link to the user-wide file it would apply to every repository.
+        user_wide = perms.settings_path(root, "global")
+        if mode == "local" and install_mod.same_file(path, user_wide):
+            _err(
+                f"{_relative(path, root)} is a link to the user-wide settings "
+                f"file ({user_wide}); refusing to write a local grant there. "
+                "Use --global to grant it for every repository."
+            )
+            raise typer.Exit(1)
         settings = _read_settings(path)
         existing = settings.get("permissions", {})
         if not isinstance(existing, dict):
@@ -737,5 +784,8 @@ def _check() -> None:
     ok = True
     for host in found:
         root = install_mod.find_repo_root(harnesses=host.harnesses)
-        ok = run_check(host, root, None, _carried_names(host, root)) and ok
+        # As the host's own check does: a host with one mode is judged in it,
+        # so its `extra_checks` are asked for the same mode by both commands.
+        mode = host.modes[0] if len(host.modes) == 1 else None
+        ok = run_check(host, root, mode, _carried_names(host, root)) and ok
     raise typer.Exit(0 if ok else 1)
