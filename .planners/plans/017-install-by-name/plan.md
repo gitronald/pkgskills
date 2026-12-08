@@ -72,11 +72,26 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
    Recommended: the declared scope first, since it fixes `check` with no new state,
    and the name on the command only if a host turns up that needs it. To be settled
    with the owner before step 2
+
+   **Settled 2026-12-07, by the owner:** a name on the command, as a positional
+   argument, and no declared scope. `<cli> install` installs everything, as it does
+   today, and `<cli> install <name>` installs that one skill; more names may follow.
+   The options keep their meaning beside a name (`install --local <name>`). The
+   reason: a declared scope makes each host describe where its skills belong, which
+   ties a host's release to this package's for something the person running the
+   install can simply say. Hosts change nothing, and the capability arrives with
+   the package. The recommendation above is kept as the record of what was weighed
 2. **What `check` expects after a subset install.** With a declared scope, each
    artifact is judged only at the locations its own modes name. With a name on the
    command and no record, the candidates are a `--skill` on `--check` as well, or a
    local check that judges only what is present. The second hides a stub that was
    deleted by mistake
+
+   Added 2026-12-07, following decision 1: the name applies to the check as it does
+   to the install, so `<cli> install --check <name>` judges that one skill and a
+   check with no name judges everything. A repository that carries one skill checks
+   it by name. Still to settle: whether a check with no name should say, for a
+   skill missing locally while others are present, that a named check exists
 3. **A carried stub on a machine with a global install.** A global install must not
    delete a local stub the host says belongs in the repository, and `check` must not
    call it stale or report it as a fault when it is shadowed. With a declared scope
@@ -85,6 +100,12 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
    Whether a skill may be both global and local at once (installed globally for its
    author, carried by a repository for everyone else) is the case to design for,
    since that is the one that prompted this
+
+   Added 2026-12-07: with no declared scope, the host cannot say which local stubs
+   are meant to stay, so the rule has to come from what is on disk. Candidates: a
+   global install never removes a local copy that is tracked by git; or it stops
+   removing local copies at all and reports them, leaving the removal to the
+   person. The second is the smaller change and never deletes a committed file
 4. **Other artifact kinds.** Rules and declared lines are selected by the same
    means or always written. A rule that a repo-scoped skill depends on has to travel
    with it. Decide whether scope is a field on every `Artifact` or on `Skill` alone
@@ -115,6 +136,12 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
 6. Docs: the README's host guide and the changelog under `[Unreleased]`
 7. After release, `repotemplates` declares `setup-symlinks` repo-scoped and raises
    its floor. That step is its plan 020's, not this one's
+
+Revised 2026-12-07, after decision 1 was settled. Steps 2 and 7 fall away: there is
+no scope field, and a host declares nothing. Step 3 becomes a filter by name passed
+to `install`, `guard`, and `check`, with `remove_stale_local` changed as decision 3
+settles. Step 4 is a positional `names` argument, not an option. A host gets the
+capability by raising its floor on this package and nothing else
 
 ### Risks
 
