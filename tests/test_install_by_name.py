@@ -86,12 +86,12 @@ def test_a_need_has_to_name_a_declared_rule_or_agent() -> None:
             )
 
 
-def test_commands_carry_the_names_after_the_options() -> None:
+def test_commands_carry_the_names_before_the_options() -> None:
     assert TWO.install_command("local", force=True, names=["audit"]) == (
-        "uv run multihost install --local --force audit"
+        "uv run multihost install audit --local --force"
     )
     assert TWO.check_command("global", names=["tidy", "audit"]) == (
-        "multihost install --check tidy audit"
+        "multihost install tidy audit --check"
     )
 
 
@@ -276,37 +276,37 @@ def test_a_named_check_judges_what_the_skill_needs(box: Sandbox) -> None:
 
 def test_the_command_installs_and_checks_by_name(box: Sandbox) -> None:
     app = typer_app(TWO)
-    result = runner.invoke(app, ["install", "--local", "audit"])
+    result = runner.invoke(app, ["install", "audit", "--local"])
     assert result.exit_code == 0, result.output
     assert "wrote .claude/skills/audit/SKILL.md" in result.output
     assert "tidy" not in result.output
-    assert runner.invoke(app, ["install", "--local", "--check", "audit"]).exit_code == 0
+    assert runner.invoke(app, ["install", "audit", "--local", "--check"]).exit_code == 0
     # The name may come before the options, and more names may follow.
     assert runner.invoke(app, ["install", "audit", "--local", "--check"]).exit_code == 0
-    both = runner.invoke(app, ["install", "--local", "--check", "audit", "tidy"])
+    both = runner.invoke(app, ["install", "audit", "tidy", "--local", "--check"])
     assert both.exit_code == 1
     # The repair names only the skill with something to repair.
-    assert "repair: uv run multihost install --local tidy\n" in both.output
+    assert "repair: uv run multihost install tidy --local\n" in both.output
 
 
 def test_a_name_given_twice_is_one_name(box: Sandbox) -> None:
     result = runner.invoke(
-        typer_app(TWO), ["install", "--local", "--check", "audit", "audit"]
+        typer_app(TWO), ["install", "audit", "audit", "--local", "--check"]
     )
     assert result.exit_code == 1
-    assert "repair: uv run multihost install --local audit\n" in result.output
+    assert "repair: uv run multihost install audit --local\n" in result.output
 
 
 def test_a_repair_names_only_the_skills_failing_in_its_mode(box: Sandbox) -> None:
     """A skill healthy where it sits is not sent to the other location."""
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--local", "tidy"])
-    runner.invoke(app, ["install", "--global", "audit"])
+    runner.invoke(app, ["install", "tidy", "--local"])
+    runner.invoke(app, ["install", "audit", "--global"])
     stub = inst.artifact_path(
         TWO, TWO.artifact(Kind.SKILL, "audit"), "global", box.repo, CLAUDE_CODE
     )
     stub.write_text(stub.read_text() + "edited\n")
-    result = runner.invoke(app, ["install", "--check", "tidy", "audit"])
+    result = runner.invoke(app, ["install", "tidy", "audit", "--check"])
     assert result.exit_code == 1
     assert "repair: multihost install audit\n" in result.output
     assert "install --local" not in result.output
@@ -317,7 +317,7 @@ def test_a_local_install_under_a_global_one_does_not_say_to_remove_the_stub(
 ) -> None:
     app = typer_app(TWO)
     runner.invoke(app, ["install", "--global"])
-    result = runner.invoke(app, ["install", "--local", "audit"])
+    result = runner.invoke(app, ["install", "audit", "--local"])
     assert result.exit_code == 0, result.output
     assert "a global copy shadows the per-repo stub" in result.output
     assert "Keep the stub if the repository carries it" in result.output
@@ -332,7 +332,7 @@ def test_the_command_with_no_name_installs_everything(box: Sandbox) -> None:
 
 def test_the_command_refuses_an_unknown_name_before_writing(box: Sandbox) -> None:
     app = typer_app(TWO)
-    for args in (["install", "--local", "nope"], ["install", "--check", "nope"]):
+    for args in (["install", "nope", "--local"], ["install", "nope", "--check"]):
         result = runner.invoke(app, args)
         assert result.exit_code == 1
         assert "multihost has no skill named 'nope'; its skills: tidy, audit" in (
@@ -345,16 +345,16 @@ def test_a_full_check_points_at_the_named_one_when_skills_are_partly_there(
     box: Sandbox,
 ) -> None:
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--local", "audit"])
+    runner.invoke(app, ["install", "audit", "--local"])
     result = runner.invoke(app, ["install", "--check"])
     assert result.exit_code == 1
     assert (
         "note: 1 of 2 skills are not installed; to check only the ones this "
-        "repository carries: `uv run multihost install --local --check audit`"
+        "repository carries: `uv run multihost install audit --local --check`"
     ) in result.output
     # A named check has no such note, and neither does a check with nothing
     # installed or with everything installed.
-    named = runner.invoke(app, ["install", "--check", "audit"])
+    named = runner.invoke(app, ["install", "audit", "--check"])
     assert named.exit_code == 0 and "to check only" not in named.output
     runner.invoke(app, ["install", "--local"])
     assert "to check only" not in runner.invoke(app, ["install", "--check"]).output
@@ -371,8 +371,8 @@ def test_a_named_check_skips_lines_and_the_hosts_own_rows(box: Sandbox) -> None:
 
     host = _needy(lines=(ATTR,), extra_checks=extra)
     app = typer_app(host)
-    assert runner.invoke(app, ["install", "--local", "example"]).exit_code == 0
-    named = runner.invoke(app, ["install", "--local", "--check", "example"])
+    assert runner.invoke(app, ["install", "example", "--local"]).exit_code == 0
+    named = runner.invoke(app, ["install", "example", "--local", "--check"])
     assert named.exit_code == 0, named.output
     assert ".gitattributes" not in named.output
     assert "hook wiring" not in named.output
@@ -386,7 +386,7 @@ def test_a_global_install_missing_a_skill_gets_a_repair_and_no_note(
 ) -> None:
     """Nothing is carried there: the install is out of date, not narrowed."""
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--global", "audit"])
+    runner.invoke(app, ["install", "audit", "--global"])
     result = runner.invoke(app, ["install", "--check"])
     assert result.exit_code == 1
     assert "repair: multihost install\n" in result.output
@@ -419,10 +419,10 @@ def test_a_named_stub_checks_and_repairs_itself_by_name(box: Sandbox) -> None:
     inst.install(TWO, box.repo, "local", names=["audit"])
     stub = (box.repo / ".claude/skills/audit/SKILL.md").read_text()
     assert 'pkgskills-scope: "named"' in stub
-    assert "uv run multihost install --local --check audit\n" in stub
-    assert "run `uv run multihost install --local audit`" in stub
+    assert "uv run multihost install audit --local --check\n" in stub
+    assert "run `uv run multihost install audit --local`" in stub
     # The command the stub prints passes in the repository that carries it.
-    result = runner.invoke(typer_app(TWO), ["install", "--local", "--check", "audit"])
+    result = runner.invoke(typer_app(TWO), ["install", "audit", "--local", "--check"])
     assert result.exit_code == 0, result.output
 
 
@@ -511,9 +511,9 @@ def test_a_check_notes_a_carried_copy_a_global_one_loads_beside(
     box: Sandbox,
 ) -> None:
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--local", "audit"])
+    runner.invoke(app, ["install", "audit", "--local"])
     runner.invoke(app, ["install", "--global"])
-    result = runner.invoke(app, ["install", "--check", "audit"])
+    result = runner.invoke(app, ["install", "audit", "--check"])
     assert result.exit_code == 0, result.output
     assert (
         "note: a global copy loads beside the carried per-repo copy at "
