@@ -548,6 +548,16 @@ def _find_line(text: str, key: str) -> tuple[int, str] | None:
     return found
 
 
+def _line_ending(text: str) -> str:
+    """The ending of ``text``'s last terminated line, or ``\\n`` when it has none."""
+    lines = text.splitlines(keepends=True)
+    for raw in reversed(lines):
+        ending = raw[len(raw.rstrip("\r\n")) :]
+        if ending:
+            return ending
+    return "\n"
+
+
 def _read_line(line: Line, root: Path) -> tuple[LineCheck, str]:
     """The verdict for ``line`` and the text it was read from, in one read.
 
@@ -598,8 +608,8 @@ def write_line(line: Line, root: Path, *, force: bool = False) -> LineWrite:
         # Absent, or a readable file with no line for the key: anything else
         # was called `unreadable` above.
         # The file's own line ending, kept: the text was read untranslated.
-        eol = "\r\n" if "\r\n" in text else "\n"
-        if text and not text.endswith("\n"):
+        eol = _line_ending(text)
+        if text and not text.endswith(("\n", "\r")):
             text += eol
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text + line.text + eol, encoding="utf-8", newline="")
@@ -774,6 +784,46 @@ def doubled_carried(host: Host, root: Path, *, names: Sequence[str] = ()) -> lis
 # -- writing -----------------------------------------------------------------
 
 
+def _file_id(path: Path) -> tuple[int, int] | None:
+    """What identifies the file ``path`` reaches, or ``None`` when none is there."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def blocked_reason(
+    host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
+) -> str | None:
+    """Why ``art`` cannot be written at its ``mode`` path, ``--force`` or not.
+
+    ``None`` when it can. Two states block a write. A directory sits where the
+    file goes. Or the path reaches, through a link above it, the file of a
+    different artifact, so the write would replace that one.
+
+    The same artifact's copy for another harness is not a different artifact:
+    the two renders are the same bytes, so harness directories linked together
+    are one file written twice. Nor is a link at the path itself, which a write
+    replaces with a plain file and never follows.
+    """
+    path = artifact_path(host, art, mode, root, harness)
+    if path.is_symlink():
+        return None
+    if path.is_dir():
+        return "a directory, not a file"
+    here = _file_id(path)
+    if here is None:
+        return None
+    for other, other_harness in host.placements():
+        if other is art:
+            continue
+        twin = artifact_path(host, other, mode, root, other_harness)
+        if _file_id(twin) == here:
+            return f"the same file as {twin}, reached through a link"
+    return None
+
+
 def guard(
     host: Host, root: Path, mode: Mode, *, force: bool, names: Sequence[str] = ()
 ) -> None:
@@ -784,21 +834,11 @@ def guard(
     reached through a link. Both are checked for every target before the first
     write, so a forced install is never left half done by them.
     """
-    every = [
-        artifact_path(host, art, mode, root, harness)
-        for art, harness in host.placements()
-    ]
     for art, harness in host.placements(names):
         path = artifact_path(host, art, mode, root, harness)
-        if path.is_dir() and not path.is_symlink():
-            raise ForeignArtifactError(path, "a directory, not a file", forceable=False)
-        twin = next((o for o in every if o != path and same_file(path, o)), None)
-        if twin is not None:
-            raise ForeignArtifactError(
-                path,
-                f"the same file as {twin}, reached through a link",
-                forceable=False,
-            )
+        reason = blocked_reason(host, art, mode, root, harness)
+        if reason is not None:
+            raise ForeignArtifactError(path, reason, forceable=False)
     if force:
         return
     for art, harness in host.placements(names):

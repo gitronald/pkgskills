@@ -201,14 +201,17 @@ def _repair_hints(
     hints: list[str] = []
     for m in sorted(modes):
         rows_here = [row for row in pending if row.mode == m]
-        # A directory where a file goes is not something --force replaces.
-        blocked = [
-            row.path
+        # What an install would refuse with or without --force, as its guard
+        # does: a directory where a file goes, or another artifact's file.
+        blocked = {
+            row.path: reason
             for row in rows_here
-            if row.status == "foreign"
-            and row.path.is_dir()
-            and not row.path.is_symlink()
-        ]
+            if (
+                reason := install_mod.blocked_reason(
+                    host, row.artifact, m, root, row.harness
+                )
+            )
+        }
         foreign = [
             row.path
             for row in rows_here
@@ -218,11 +221,16 @@ def _repair_hints(
         # Only the names with a row to repair in this mode: a skill that is
         # healthy where it sits must not be installed a second time elsewhere.
         here = _names_behind(host, names, rows_here)
-        for path in blocked:
-            hints.append(
-                f"blocked: remove the directory at {_relative(path, root)}, then "
-                f"run `{host.install_command(m, names=here)}`"
+        for path, reason in blocked.items():
+            # The install to run afterwards is the forced one when the mode
+            # also holds a file that only --force replaces.
+            after = host.install_command(m, force=bool(foreign), names=here)
+            what = (
+                f"remove the directory at {_relative(path, root)}"
+                if path.is_dir()
+                else f"{_relative(path, root)} is {reason}; remove the link"
             )
+            hints.append(f"blocked: {what}, then run `{after}`")
         if not foreign and not blocked and (rows_here or missing):
             hints.append(f"repair: {host.install_command(m, names=here)}")
         if foreign or (m == line_mode and drifted):

@@ -242,3 +242,85 @@ def test_a_claude_stub_reached_by_a_link_is_not_shadowed(box: Sandbox) -> None:
     inst.install(SOLO, box.repo, "global")
     assert inst.shadowed_skills(SOLO, box.repo) == []
     assert {row.status for row in inst.check(SOLO, box.repo)} == {"ok"}
+
+
+# -- from the review of this change ------------------------------------------
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_harness_directories_linked_together_install_again(
+    box: Sandbox, force: bool
+) -> None:
+    """One artifact's copies for two harnesses are the same bytes."""
+    (box.home / ".claude/skills").mkdir(parents=True)
+    (box.home / ".agents").mkdir()
+    (box.home / ".agents/skills").symlink_to(box.home / ".claude/skills")
+    inst.install(SOLO, box.repo, "global")
+    report = inst.install(SOLO, box.repo, "global", force=force)
+    assert len(report.written) == 2
+    assert {row.status for row in inst.check(SOLO, box.repo)} == {"ok"}
+
+
+def test_a_forced_install_still_replaces_stubs_that_are_links_to_one_file(
+    box: Sandbox,
+) -> None:
+    shared = box.home / "shared.md"
+    shared.write_text("hand-written\n")
+    paths = [
+        inst.artifact_path(SOLO, SOLO.skills[0], "global", box.repo, harness)
+        for harness in SOLO.harnesses
+    ]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        path.symlink_to(shared)
+    inst.install(SOLO, box.repo, "global", force=True)
+    assert not any(path.is_symlink() for path in paths)
+    assert shared.read_text() == "hand-written\n"
+
+
+def test_a_check_does_not_print_a_repair_the_install_would_refuse(
+    box: Sandbox,
+) -> None:
+    app = typer_app(TWO)
+    runner.invoke(app, ["install", "--local", "tidy"])
+    (box.repo / ".claude/skills/audit").symlink_to(box.repo / ".claude/skills/tidy")
+    result = runner.invoke(app, ["install", "--local", "--check", "audit"])
+    assert result.exit_code == 1
+    assert "blocked: .claude/skills/audit/SKILL.md is the same file as" in (
+        result.output
+    )
+    assert "remove the link, then run `uv run multihost install --local audit`" in (
+        result.output
+    )
+    assert "repair:" not in result.output
+
+
+def test_a_blocked_line_names_the_forced_install_beside_a_foreign_file(
+    box: Sandbox,
+) -> None:
+    _path(EXAMPLE, Kind.AGENT, "example-reviewer", "local", box).mkdir(parents=True)
+    rule = _path(EXAMPLE, Kind.RULE, "examplehost", "local", box)
+    rule.parent.mkdir(parents=True)
+    rule.write_text("hand-written\n")
+    result = runner.invoke(typer_app(EXAMPLE), ["install", "--local", "--check"])
+    assert "then run `uv run examplehost install --local --force`" in result.output
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (b"a x\r", b"a x\rk v=1\r"),
+        (b"a x\r\nb y\n", b"a x\r\nb y\nk v=1\n"),
+        (b"a x\nb y\r\n", b"a x\nb y\r\nk v=1\r\n"),
+        (b"a x\r\nb y", b"a x\r\nb y\r\nk v=1\r\n"),
+        (b"a x", b"a x\nk v=1\n"),
+        (b"", b"k v=1\n"),
+    ],
+)
+def test_an_appended_line_takes_the_ending_of_the_files_last_line(
+    box: Sandbox, before: bytes, after: bytes
+) -> None:
+    line = Line(path="attrs", key="k", value="v=1")
+    (box.repo / "attrs").write_bytes(before)
+    inst.write_line(line, box.repo)
+    assert (box.repo / "attrs").read_bytes() == after

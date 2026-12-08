@@ -63,11 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `install --force` on a target that is a directory raised `IsADirectoryError`
   after writing the files before it. It is now refused before the first write,
   and `--check` prints a `blocked:` line in place of `overwrite:`.
-- An install refuses a target that is another artifact's file reached through a
-  link, with or without `--force`.
+- An install refuses a target that is a different artifact's file reached through
+  a link, with or without `--force`, and `--check` says so on a `blocked:` line.
 - A declared line's key with padding or a leading `#` is refused at declaration.
   It was appended again by every install.
-- Appending or rewriting a declared line keeps the file's line endings.
+- Appending a declared line uses the ending of the file's last line, and rewriting
+  one keeps that line's own, where both used to rewrite the file with `\n`.
 - `permissions --local --apply` refuses a local settings file that links to the
   user-wide one.
 - A flagless `--check` judges a copy one harness is missing at the location
