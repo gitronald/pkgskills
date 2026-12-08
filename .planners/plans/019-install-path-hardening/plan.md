@@ -1,8 +1,8 @@
 ---
 id: 19
 slug: install-path-hardening
-status: draft
-branch:
+status: active
+branch: feature/019-install-path-hardening
 created: 2026-12-07T20:19:26-08:00
 concluded:
 pr:
@@ -105,3 +105,8 @@ Log as not real.
   - Result: it prints `wrote` for both rules, then `removed stale local .claude/rules/planners.md` and `planners-core.md`, exits 0, and the directory both links reach is empty. The global rules it had just written are gone.
   - The same layout without the repository link (the home's `skills` and `rules` linked into a dotfiles repository, installs run from that repository's root and from another repository) installs and checks `ok`, and deletes nothing.
   - Not run: the skill-directory variant of the alias, and the other nine findings.
+- **2026-12-07T21:02:48-08:00** — Activated.
+  - Branch: `feature/019-install-path-hardening`
+  - Base: `dev` at `6f68eca`
+  - Worktree: `.worktrees/019-install-path-hardening`
+  - PR: pending
