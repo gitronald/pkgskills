@@ -1,7 +1,7 @@
 ---
 id: 18
 slug: carried-skills
-status: active
+status: implemented
 branch: feature/018-carried-skills
 created: 2026-12-07T20:19:26-08:00
 concluded:
@@ -162,3 +162,4 @@ none are settled here so the work can start. Each is open to change at review:
   - Not shown by that host: the per-skill printing prefix, since its bodies print the same command in either mode. The fixture tests cover it.
   - Not verified: whether a carried stub runs in a fresh clone on a machine where the host is neither a dependency nor installed as a tool. The stub calls the host through the local prefix, which needs one of the two.
   - Decision 7 (dropping skills) is not done here, as settled.
+- **2026-12-07T20:56:45-08:00** — Implemented: 3 commits ahead of `dev`.
