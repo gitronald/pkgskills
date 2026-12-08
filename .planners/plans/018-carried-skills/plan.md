@@ -149,3 +149,10 @@ none are settled here so the work can start. Each is open to change at review:
   - Base: `dev` at `854beae`
   - Worktree: `.worktrees/018-carried-skills`
   - PR: pending
+- **2026-12-07T20:55:50-08:00** — Decisions 1 to 4 and 6 implemented, with tests for findings 1 to 4.
+  - A named install writes a sixth stamp key, `pkgskills-scope: "named"`, on every file it writes. A stub carrying it renders its check and its repair with its own name. A full install's files are unchanged.
+  - `check_artifact` renders the expected text the way the file's own stamp says, so neither kind of install reads drifted under the other kind of check.
+  - `remove_stale_local` leaves a copy with that key, and such a copy is not `stale`. `doubled_carried` lists the ones a global copy loads beside, and the check prints a note for each.
+  - `installed_mode` and `printing_mode` take the artifact being printed. `skill`, `rule`, and `agent` pass it. `doc` does not: a doc belongs to no one skill, so it still resolves as the host does.
+  - `pkgskills check` judges the skills present at some location when the repository holds a carried copy.
+  - A consequence worth knowing: a named install over a full local install turns that stub into a carried one, and a full install turns it back.

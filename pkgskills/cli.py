@@ -22,7 +22,7 @@ import typer
 from pkgskills import artifacts as install_mod
 from pkgskills import permissions as perms
 from pkgskills.harness import Kind
-from pkgskills.host import Agent, Host, Mode, Rule
+from pkgskills.host import Agent, Artifact, Host, Mode, Rule
 from pkgskills.rendering import doc_body, render_copy, skill_body
 from pkgskills.stamp import pkgskills_version
 
@@ -46,9 +46,9 @@ def _print_prompt(text: str) -> None:
     typer.echo(text, nl=False)
 
 
-def _printing_mode(host: Host) -> Mode:
+def _printing_mode(host: Host, art: Artifact | None = None) -> Mode:
     root = install_mod.find_repo_root(harnesses=host.harnesses)
-    return install_mod.printing_mode(host, root)
+    return install_mod.printing_mode(host, root, art)
 
 
 def _skill_command(app: typer.Typer, host: Host) -> None:
@@ -78,7 +78,7 @@ def _skill_command(app: typer.Typer, host: Host) -> None:
         except KeyError:
             _err(f"unknown skill {name!r}; choose from: " + ", ".join(bodies))
             raise typer.Exit(1) from None
-        _print_prompt(skill_body(host, skill_, source, _printing_mode(host)))
+        _print_prompt(skill_body(host, skill_, source, _printing_mode(host, skill_)))
 
     app.command("skill")(skill)
 
@@ -145,7 +145,7 @@ def _copy_command(app: typer.Typer, host: Host, kind: Kind) -> None:
             raise typer.Exit(1) from None
         if not isinstance(art, Rule | Agent):  # pragma: no cover - kinds are copies
             raise typer.Exit(1)
-        _print_prompt(render_copy(host, art, _printing_mode(host), stamp=False))
+        _print_prompt(render_copy(host, art, _printing_mode(host, art), stamp=False))
 
     show.__doc__ = f"Print a bundled {kind.value} definition."
     app.command(kind.value)(show)
@@ -274,6 +274,35 @@ def _named_check_note(host: Host, rows: list[install_mod.Check]) -> str | None:
     )
 
 
+def _carried_names(host: Host, root: Path) -> tuple[str, ...]:
+    """The skills to judge at a repository that carries some of ``host``'s.
+
+    This command takes no names, so it reads the narrowing from the files: where
+    the repository holds a copy a named install wrote, the skills present at
+    some location are the ones judged, and the ones left out on purpose are not
+    called missing. Empty, meaning everything, for any other repository,
+    including one whose only carried copy was deleted.
+    """
+    if not any(
+        install_mod.is_carried(
+            install_mod.artifact_path(host, art, "local", root, harness), host
+        )
+        for art, harness in host.placements()
+    ):
+        return ()
+    return tuple(
+        skill.name
+        for skill in host.skills
+        if any(
+            install_mod.occupied(
+                install_mod.artifact_path(host, skill, mode, root, harness)
+            )
+            for mode in install_mod.location_modes(host, root)
+            for harness in host.harnesses_for(skill.kind)
+        )
+    )
+
+
 def run_check(
     host: Host, root: Path, mode: Mode | None, names: Sequence[str] = ()
 ) -> bool:
@@ -324,6 +353,11 @@ def run_check(
         _err(
             f"note: a global copy shadows the per-repo stub at "
             f"{_relative(path, root)}; the global one is what loads"
+        )
+    for path in install_mod.doubled_carried(host, root, names=names):
+        _err(
+            f"note: a global copy loads beside the carried per-repo copy at "
+            f"{_relative(path, root)}; both are in context on this machine"
         )
     # The same scope as the rows above: one mode when asked, else every mode.
     leftover = [
@@ -695,5 +729,5 @@ def _check() -> None:
     ok = True
     for host in found:
         root = install_mod.find_repo_root(harnesses=host.harnesses)
-        ok = run_check(host, root, None) and ok
+        ok = run_check(host, root, None, _carried_names(host, root)) and ok
     raise typer.Exit(0 if ok else 1)

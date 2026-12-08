@@ -11,9 +11,11 @@ from multihost.cli import HOST as MULTI
 from typer.testing import CliRunner
 
 from pkgskills import artifacts as inst
+from pkgskills import cli as cli_mod
 from pkgskills.cli import typer_app
 from pkgskills.harness import CLAUDE_CODE, CODEX, Kind
 from pkgskills.host import ExtraCheck, Host, Line, Skill
+from pkgskills.rendering import render
 from pkgskills.testing import Sandbox
 
 runner = CliRunner()
@@ -177,16 +179,38 @@ def test_a_carried_stub_survives_a_global_install_run_in_its_repository(
     carried = box.repo / ".claude/skills/audit/SKILL.md"
     codex = box.repo / ".agents/skills/audit/SKILL.md"
     report = inst.install(TWO, box.repo, "global")
-    # Claude Code's global skill shadows the stub, so it is inert and stays.
-    # Codex loads both, so its copy is a live duplicate and goes.
-    assert report.removed == (codex,)
-    assert carried.is_file()
+    # Both were written by a named install, so the repository carries them:
+    # the shadowed Claude Code stub and the Codex copy loaded beside the global.
+    assert report.removed == ()
+    assert carried.is_file() and codex.is_file()
     rows = inst.check(TWO, box.repo, names=["audit"])
-    assert {(row.mode, row.harness.name): row.status for row in rows} == {
-        ("global", "claude-code"): "ok",
-        ("global", "codex"): "ok",
-        ("local", "claude-code"): "ok",
-    }
+    assert {row.status for row in rows} == {"ok"}
+    assert len(rows) == 4
+    assert inst.doubled_carried(TWO, box.repo) == [codex]
+
+
+def test_a_full_local_install_is_still_removed_by_a_global_one(box: Sandbox) -> None:
+    """Only a named install marks a copy as carried."""
+    inst.install(TWO, box.repo, "local")
+    codex = box.repo / ".agents/skills/audit/SKILL.md"
+    assert not inst.is_carried(codex, TWO)
+    report = inst.install(TWO, box.repo, "global")
+    assert codex in report.removed
+    assert inst.doubled_carried(TWO, box.repo) == []
+
+
+def test_a_carried_needed_rule_survives_a_global_install_and_is_not_stale(
+    box: Sandbox,
+) -> None:
+    host = _needy()
+    inst.install(host, box.repo, "local", names=["example"])
+    rule = _local(host, box, Kind.RULE, "examplehost")
+    assert inst.is_carried(rule, host)
+    report = inst.install(host, box.repo, "global")
+    assert rule not in report.removed and rule.is_file()
+    rows = inst.check(host, box.repo, names=["example"])
+    assert {row.status for row in rows} == {"ok"}
+    assert rule in inst.doubled_carried(host, box.repo, names=["example"])
 
 
 def test_a_named_global_install_removes_stale_copies_of_the_named_skill_only(
@@ -386,3 +410,113 @@ def test_the_printed_mode_follows_a_carried_stub_until_a_global_install(
     assert inst.installed_mode(TWO, box.repo) == "local"
     inst.install(TWO, box.repo, "global")
     assert inst.installed_mode(TWO, box.repo) == "global"
+
+
+# -- the stub of a named install ---------------------------------------------
+
+
+def test_a_named_stub_checks_and_repairs_itself_by_name(box: Sandbox) -> None:
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    stub = (box.repo / ".claude/skills/audit/SKILL.md").read_text()
+    assert 'pkgskills-scope: "named"' in stub
+    assert "uv run multihost install --local --check audit\n" in stub
+    assert "run `uv run multihost install --local audit`" in stub
+    # The command the stub prints passes in the repository that carries it.
+    result = runner.invoke(typer_app(TWO), ["install", "--local", "--check", "audit"])
+    assert result.exit_code == 0, result.output
+
+
+def test_a_full_install_writes_the_stub_it_always_did(box: Sandbox) -> None:
+    inst.install(TWO, box.repo, "local")
+    stub = (box.repo / ".claude/skills/audit/SKILL.md").read_text()
+    assert "pkgskills-scope" not in stub
+    assert "uv run multihost install --local --check\n" in stub
+    rule = render(EXAMPLE, EXAMPLE.rules[0], "local")
+    assert "pkgskills-scope" not in rule
+    assert 'pkgskills-scope: "named"' in render(
+        EXAMPLE, EXAMPLE.rules[0], "local", named=True
+    )
+
+
+def test_a_file_is_judged_against_the_render_its_stamp_names(box: Sandbox) -> None:
+    """Neither check calls the other kind of install drifted."""
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    full = inst.check(TWO, box.repo, "local")
+    assert {r.status for r in full if r.artifact.name == "audit"} == {"ok"}
+    inst.install(TWO, box.repo, "local")
+    named = inst.check(TWO, box.repo, "local", names=["audit"])
+    assert {row.status for row in named} == {"ok"}
+    # And an edit to a carried stub still drifts.
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    stub = box.repo / ".claude/skills/audit/SKILL.md"
+    stub.write_text(stub.read_text() + "edited\n")
+    assert "drifted" in {r.status for r in inst.check(TWO, box.repo, names=["audit"])}
+
+
+def test_a_hand_added_scope_key_on_another_hosts_file_is_not_carried(
+    box: Sandbox,
+) -> None:
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    stub = box.repo / ".claude/skills/audit/SKILL.md"
+    assert inst.is_carried(stub, TWO)
+    assert not inst.is_carried(stub, EXAMPLE)
+    assert not inst.is_carried(box.repo / "absent.md", TWO)
+
+
+# -- printing by the skill's own mode ----------------------------------------
+
+
+def test_a_skill_prints_with_the_prefix_its_own_stub_uses(box: Sandbox) -> None:
+    """One skill carried locally beside a global install of another."""
+    inst.install(TWO, box.repo, "global", names=["tidy"])
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    audit = TWO.artifact(Kind.SKILL, "audit")
+    tidy = TWO.artifact(Kind.SKILL, "tidy")
+    assert inst.installed_mode(TWO, box.repo) == "global"
+    assert inst.installed_mode(TWO, box.repo, audit) == "local"
+    assert inst.printing_mode(TWO, box.repo, audit) == "local"
+    assert inst.printing_mode(TWO, box.repo, tidy) == "global"
+
+
+def test_an_artifact_installed_nowhere_resolves_as_the_host_does(
+    box: Sandbox,
+) -> None:
+    audit = TWO.artifact(Kind.SKILL, "audit")
+    assert inst.installed_mode(TWO, box.repo, audit) is None
+    inst.install(TWO, box.repo, "local", names=["tidy"])
+    assert inst.installed_mode(TWO, box.repo, audit) == "local"
+
+
+# -- the cross-host check ----------------------------------------------------
+
+
+def test_the_cross_host_check_judges_what_a_carrying_repository_holds(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_mod, "discover", lambda: [TWO])
+    monkeypatch.chdir(box.repo)
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    result = runner.invoke(cli_mod.pkgskills_app, ["check"])
+    assert result.exit_code == 0, result.output
+    assert "tidy" not in result.output
+    # A repository with a full install missing a stub is not a carrying one.
+    inst.install(TWO, box.repo, "local")
+    (box.repo / ".claude/skills/tidy/SKILL.md").unlink()
+    result = runner.invoke(cli_mod.pkgskills_app, ["check"])
+    assert result.exit_code == 1
+    assert "missing" in result.output and "skills/tidy/SKILL.md" in result.output
+
+
+def test_a_check_notes_a_carried_copy_a_global_one_loads_beside(
+    box: Sandbox,
+) -> None:
+    app = typer_app(TWO)
+    runner.invoke(app, ["install", "--local", "audit"])
+    runner.invoke(app, ["install", "--global"])
+    result = runner.invoke(app, ["install", "--check", "audit"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "note: a global copy loads beside the carried per-repo copy at "
+        ".agents/skills/audit/SKILL.md"
+    ) in result.output
+    assert "stale" not in result.output

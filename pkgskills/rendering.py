@@ -110,11 +110,18 @@ def _subcommand_row(host: Host, subcommand: str, source: str) -> str:
     return f"| `{_cell(subcommand)}` | {_cell(version)} | {_cell(description)} |"
 
 
-def render_stub(host: Host, skill: Skill, mode: Mode) -> str:
-    """The generated ``SKILL.md`` stub for ``skill`` in ``mode``."""
+def render_stub(host: Host, skill: Skill, mode: Mode, *, named: bool = False) -> str:
+    """The generated ``SKILL.md`` stub for ``skill`` in ``mode``.
+
+    ``named`` is the stub an install narrowed to named skills writes. Its check
+    and its repair carry the skill's own name, so a repository that carries this
+    skill alone is not told the host's other skills are missing, and following
+    the stub never installs them.
+    """
     inv = host.invocation(mode)
-    check = host.check_command(mode)
-    repair = host.install_command(mode)
+    names = (skill.name,) if named else ()
+    check = host.check_command(mode, names=names)
+    repair = host.install_command(mode, names=names)
     head = f"""\
 # {skill.name}
 
@@ -168,17 +175,25 @@ If that command is not found, `{host.dist}` is not installed in this
 environment; install it first.
 """
     return place_stamp(
-        stub_frontmatter(host, skill), render_stamp(host, mode), head + tail
+        stub_frontmatter(host, skill),
+        render_stamp(host, mode, named=named),
+        head + tail,
     )
 
 
 def render_copy(
-    host: Host, art: Rule | Agent, mode: Mode, *, stamp: bool = True
+    host: Host,
+    art: Rule | Agent,
+    mode: Mode,
+    *,
+    stamp: bool = True,
+    named: bool = False,
 ) -> str:
     """The installed text of a rule or agent: the source, with the stamp in frontmatter.
 
     A source with no block gains one. With ``stamp`` off, the source's own block
-    and body, for printing.
+    and body, for printing. ``named`` is as for :func:`render_stub`: the stamp
+    records that a named install wrote the copy.
     """
     text = host.read(art.source)
     front, body = split_frontmatter(text)
@@ -193,11 +208,14 @@ def render_copy(
         raise SpecError(
             violations, header=f"{art.kind.value} {art.name!r} cannot be rendered"
         )
-    return place_stamp(raw, render_stamp(host, mode), body)
+    return place_stamp(raw, render_stamp(host, mode, named=named), body)
 
 
-def render(host: Host, art: Artifact, mode: Mode) -> str:
-    """The bytes ``install`` writes for ``art`` in ``mode``."""
+def render(host: Host, art: Artifact, mode: Mode, *, named: bool = False) -> str:
+    """The bytes ``install`` writes for ``art`` in ``mode``.
+
+    ``named`` is the render an install narrowed to named skills writes.
+    """
     if isinstance(art, Skill):
-        return render_stub(host, art, mode)
-    return render_copy(host, art, mode)
+        return render_stub(host, art, mode, named=named)
+    return render_copy(host, art, mode, named=named)
