@@ -1,9 +1,10 @@
 """The shared command grammar, mounted onto a host's own typer app.
 
-A host calls :func:`register` once and gains ``skill``, ``install``, and, when
-it declares them, ``doc``, ``rule``, ``agent``, and ``permissions``. Hosts with
-extra needs write their own commands on top of :mod:`pkgskills.artifacts`; the
-grammar here is the part that should read the same across every tool.
+A host calls :func:`register` once and gains ``skill``, ``install``,
+``uninstall``, and, when it declares them, ``doc``, ``rule``, ``agent``, and
+``permissions``. Hosts with extra needs write their own commands on top of
+:mod:`pkgskills.artifacts`; the grammar here is the part that should read the
+same across every tool.
 
 The ``pkgskills`` console script is the cross-host view: it discovers installed
 hosts through the ``pkgskills.hosts`` entry-point group and checks them all.
@@ -21,6 +22,7 @@ import typer
 
 from pkgskills import artifacts as install_mod
 from pkgskills import permissions as perms
+from pkgskills import project
 from pkgskills.harness import Kind
 from pkgskills.host import Agent, Artifact, Host, Mode, Rule
 from pkgskills.rendering import doc_body, render_copy, skill_body
@@ -156,6 +158,11 @@ def _copy_command(app: typer.Typer, host: Host, kind: Kind) -> None:
     app.command(kind.value)(show)
 
 
+#: What to do about a path that is another file's: the same words wherever a
+#: check or an install says it. A name that differs only by case has no link.
+_REMOVE_LINK = "remove the link if there is one"
+
+
 def _relative(path: Path, root: Path) -> Path:
     try:
         return path.relative_to(root)
@@ -168,6 +175,25 @@ def _leftover_note(path: Path, root: Path) -> str:
     return (
         f"note: {_relative(path, root)} sits at a name this host no longer "
         "installs under, but carries no stamp; remove it by hand if it is stale"
+    )
+
+
+def _unrequired_note(host: Host, root: Path, label: str) -> str | None:
+    """What to say where the repository does not require the host, if it does not.
+
+    A local stub calls the host through ``uv run``, which a clone can only
+    answer from the repository's own environment. An install says it as a
+    ``warning``, a check as a ``note`` that does not fail it: the files are as
+    the host wrote them, and whether the host is installed some other way on
+    every machine that matters is not something either can see.
+    """
+    reason = project.unrequired_reason(host, root)
+    if reason is None:
+        return None
+    return (
+        f"{label}: this repository does not require {host.dist} ({reason}), so "
+        f"`{host.invocation('local')}` fails in a clone where {host.dist} is not "
+        f"installed some other way; add {host.dist} to the repository's dependencies"
     )
 
 
@@ -233,7 +259,7 @@ def _repair_hints(
             what = (
                 f"remove the directory at {_relative(path, root)}"
                 if path.is_dir()
-                else f"{_relative(path, root)} is {reason}; remove the link"
+                else f"{_relative(path, root)} is {reason}; {_REMOVE_LINK}"
             )
             hints.append(f"blocked: {what}, then run `{after}`")
         if not foreign and not blocked and (rows_here or missing):
@@ -407,6 +433,14 @@ def run_check(
     ]
     for path in leftover:
         _err(_leftover_note(path, root))
+    # Only where a local copy is in place: a repository served by a global
+    # install calls the host bare, and one with nothing installed has no stub.
+    if any(
+        row.mode == "local" and row.status not in ("missing", "stale") for row in rows
+    ):
+        unrequired = _unrequired_note(host, root, "note")
+        if unrequired:
+            _err(unrequired)
     bad = [row for row in rows if not row.ok]
     # A stale row is not repaired by rewriting the file — the file is the
     # problem. Point at the removal instead of the reinstall that recreates it.
@@ -419,6 +453,14 @@ def run_check(
     note = None if names else _named_check_note(host, rows)
     if note:
         _err(note)
+    others = install_mod.uncarried_skills(host, root, names) if names else []
+    if others and mode != "global":
+        _err(
+            f"note: {len(others)} other skill{'s' if len(others) > 1 else ''} "
+            f"({', '.join(others)}) installed here by a full install; to drop "
+            f"what this repository does not carry: "
+            f"`{host.uninstall_command('local', names=others)}`"
+        )
     return not bad and not bad_lines and not any(extra.gates for extra in extras)
 
 
@@ -443,15 +485,18 @@ def run_install(
     try:
         report = install_mod.install(host, root, mode, force=force, names=names)
     except install_mod.ForeignArtifactError as exc:
+        where = _relative(exc.path, root)
         if exc.forceable:
             _err(
-                f"refusing to overwrite {exc.path}: {exc.reason}. "
+                f"refusing to overwrite {where}: {exc.reason}. "
                 "Re-run with --force to replace it."
             )
         else:
+            # Removing a path that is another artifact's file removes that file.
+            fix = "remove it" if exc.path.is_dir() else _REMOVE_LINK
             _err(
-                f"cannot write {exc.path}: {exc.reason}. --force does not "
-                "change that; remove it, then install again."
+                f"cannot write {where}: {exc.reason}. --force does not "
+                f"change that; {fix}, then install again."
             )
         raise typer.Exit(1) from None
     except OSError as exc:
@@ -487,6 +532,10 @@ def run_install(
             "Keep the stub if the repository carries it for clones with no "
             "global install; remove it otherwise"
         )
+    if mode == "local":
+        unrequired = _unrequired_note(host, root, "warning")
+        if unrequired:
+            _err(unrequired)
 
 
 def _requested_mode(host: Host, local: bool | None) -> Mode:
@@ -560,6 +609,95 @@ def _install_command(app: typer.Typer, host: Host) -> None:
         run_install(host, root, mode, force=force, names=chosen)
 
     app.command("install")(install)
+
+
+def run_uninstall(
+    host: Host, root: Path, mode: Mode, *, yes: bool, names: Sequence[str] = ()
+) -> None:
+    """Uninstall for ``mode`` and narrate it, one path per line.
+
+    Without ``yes`` nothing is removed: the same lines say what would be, and
+    the exit is 1 when there is anything to do. A file the host did not
+    generate is left and named, and does not fail the command, since leaving
+    it is the outcome an uninstall owes its owner.
+    """
+    try:
+        report = install_mod.uninstall(host, root, mode, names=names, dry_run=not yes)
+    except OSError as exc:
+        _err(f"cannot remove: {exc}")
+        raise typer.Exit(1) from None
+    for path in report.removed:
+        where = _relative(path, root)
+        typer.echo(f"removed {where}" if yes else f"would remove {where}")
+    for path in report.carried:
+        where = _relative(path, root)
+        typer.echo(
+            f"marked {where} as carried" if yes else f"would mark {where} as carried"
+        )
+    for path in report.kept:
+        _err(
+            f"note: kept {_relative(path, root)}; a skill still installed here needs it"
+        )
+    for path, reason in report.left:
+        _err(f"note: left {_relative(path, root)}: {reason}")
+    if not names:
+        for found in install_mod.check_lines(host, root):
+            if found.status in ("ok", "drifted"):
+                _err(
+                    f"note: left the `{found.line.key}` line in "
+                    f"{_relative(found.path, root)}; remove it by hand if "
+                    "nothing else relies on it"
+                )
+        if host.after_install is not None:
+            _err(
+                f"note: whatever `{host.cli} install` set up beyond the files "
+                "above is left in place"
+            )
+    if not report.removed and not report.carried:
+        typer.echo(f"nothing of {host.dist}'s to remove ({mode})")
+        return
+    if not yes:
+        _err("nothing was changed; re-run with --yes to do it")
+        raise typer.Exit(1)
+
+
+def _uninstall_command(app: typer.Typer, host: Host) -> None:
+    one_mode = len(host.modes) == 1
+    mode_help = (
+        f"This host installs in {host.default_mode} mode only; the flag is optional."
+        if one_mode
+        else f"Remove from the enclosing repo (--local) or ~ (--global);"
+        f" defaults to {host.default_mode}."
+    )
+
+    def uninstall(
+        names: list[str] | None = typer.Argument(
+            None,
+            metavar="SKILL",
+            help="Skills to remove, with the rules and agents only they need. "
+            "Default: everything this host installed.",
+        ),
+        local: bool | None = typer.Option(None, "--local/--global", help=mode_help),
+        yes: bool = typer.Option(
+            False,
+            "--yes",
+            "-y",
+            help="Remove the files. Without it, list what would be removed and exit 1.",
+        ),
+    ) -> None:
+        """Remove the generated files this host installed, and only those."""
+        root = install_mod.find_repo_root(harnesses=host.harnesses)
+        chosen = tuple(dict.fromkeys(names or ()))
+        try:
+            host.select(chosen)
+            mode = _requested_mode(host, local)
+            install_mod.require_mode(host, root, mode)
+        except ValueError as exc:
+            _err(str(exc))
+            raise typer.Exit(1) from None
+        run_uninstall(host, root, mode, yes=yes, names=chosen)
+
+    app.command("uninstall")(uninstall)
 
 
 def _read_settings(path: Path) -> dict[str, object]:
@@ -712,6 +850,7 @@ def register(app: typer.Typer, host: Host) -> None:
     """
     _skill_command(app, host)
     _install_command(app, host)
+    _uninstall_command(app, host)
     if host.docs:
         _doc_command(app, host)
     if host.rules:

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- `<cli> uninstall [SKILL]... [--local/--global] --yes` removes the files the host
+  generated at one location: everything, or the named skills with the rules and
+  agents only they need. Without `--yes` (`-y`) it lists what it would remove and
+  exits 1. It deletes only a plain file the host generated, and names anything else
+  it left at a path. A named local uninstall marks the skills that remain, and what
+  they need, as carried, which takes a repository from a full local install to
+  carrying some of the skills. Declared lines and `after_install` wiring are left in
+  place. `uninstall` and `UninstallReport` are the function and its result, and
+  `Host.uninstall_command` is the command as printed.
+- A named check prints the uninstall to run while another skill's stub from a full
+  local install is still in the repository.
+- A local install warns, and `install --check` notes without failing, when the
+  repository does not require the host, since a stub's `uv run <cli>` then fails in
+  a clone. The requirement is read from `uv.lock` when there is one, otherwise from
+  `pyproject.toml`, parsed and with names normalized. Only for a host on the default
+  `uv run` prefix. `pkgskills.project.unrequired_reason` is the test.
+
+### Changed
+
+- A refusal or note about a path that is another file names that file from the
+  repository root, as the other paths in the line are printed, and says it is
+  reached "through a link or a name that differs only by case". An install's
+  refusal prints the path it refused the same way, as does the message of the
+  `ForeignArtifactError` an install raises. For such a path, a check and a
+  refused install both say to remove the link if there is one, where the
+  install said "remove it".
+
 ## [0.7.1] - 2026-12-07
 
 ### Changed

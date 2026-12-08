@@ -1,11 +1,11 @@
 ---
 id: 20
 slug: carried-skill-lifecycle
-status: active
+status: done
 branch: feature/020-carried-skill-lifecycle
 created: 2026-12-07T21:32:25-08:00
-concluded:
-pr:
+concluded: 2026-12-07T22:35:34-08:00
+pr: https://github.com/gitronald/pkgskills/pull/44
 ---
 
 # Drop skills a repository no longer carries, and run a carried stub without the host
@@ -122,3 +122,34 @@ a `PATH` without the host, the stub's own command.
   - Base: `dev` at `34abd46`
   - Worktree: `.worktrees/020-carried-skill-lifecycle`
   - PR: pending
+- **2026-12-07T22:01:31-08:00** — The requirement check is built: a local install warns, and a check notes without failing, where the repository does not require the host. The lock file's package list decides when it parses, else the project file, and a lock that does not parse falls back to the project file. Both are read at the repository root only. A check notes it only where a local copy is in place.
+- **2026-12-07T22:01:40-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/44
+- **2026-12-07T22:15:13-08:00** — Decisions 1, 3, and 4 are settled by the owner. Decision 2 is open on one point.
+    - Decision 1: a separate command, `<cli> uninstall [SKILL]...`. No `--only` flag on a named install.
+    - Decision 3: `--local` or `--global` as on install, with the host's default. At either location the command removes nothing without `--yes` (`-y`): without it, it lists what it would remove and exits 1.
+    - Decision 4: a named local uninstall marks what remains as carried. No `--carry` flag on a named install.
+    - Decision 2, settled part: only a plain file the host generated is removed, never a foreign one.
+    - Decision 2, open: the owner asked why the recommendation leaves the declared lines in place. Until that is answered the command leaves them and names each one in a note.
+- **2026-12-07T22:19:09-08:00** — The uninstall command is built, with the declared lines left in place while decision 2 is open on them.
+    - `<cli> uninstall [SKILL]... [--local/--global] --yes`. Without `--yes` it lists what it would do and exits 1 when there is anything to do.
+    - A named uninstall keeps a rule or agent that a skill still installed at the location needs, and does not touch one that no named skill needs. A skill counts as installed when anything sits at its path, generated or not.
+    - Before each unlink a path is compared, as a file, with every file that stays: the other location's copies and the files of the artifacts not being removed. A match is left and named.
+    - A departure from step 4 of the order: a foreign file left in place is named in a note and the command exits 0, not 1. No flag could make it pass otherwise, since nothing deletes a foreign file.
+    - Marking what remains as carried rewrites those files from the current render, so a remaining file that had drifted is repaired by it. Only the skills still installed and what they need are marked.
+    - Added beyond the order: a named check notes another skill's stub left by a full local install and prints the uninstall for it, which the plan lists as missing today.
+    - Run for real in a scratch repository with the fixture host: full local install, named check, uninstall of one skill without and with `--yes`, named check again, full uninstall. Each printed what the tests expect.
+- **2026-12-07T22:19:49-08:00** — Merged dev (PR #45, names before options in the printed install commands) with one conflict, in the changelog, where both sections were kept. The printed uninstall command follows the same order. Full checks at ed50f02: ruff check and format clean, pyrefly 0 errors, 660 tests passed, coverage 99.22 percent. Not marked implemented: decision 2 is still open on the declared lines.
+- **2026-12-07T22:36:02-08:00** — Decision 2 is settled by the owner, and the review gate has run on PR 44.
+  - Decision 2: uninstall leaves the declared lines in place, as built, and a full uninstall names each one in a note. The reasons the owner was given: a line carries no stamp, so the host cannot tell a line it appended from one the repository's owner wrote. The line is in the repository whatever the mode, so a global uninstall would edit whichever repository it is run in. And the file a line protects, a generated index, stays after an uninstall and still wants the attribute.
+  - Review follow-up: a medium review raised 9 findings after verification, 4 confirmed and 5 plausible, none a wrong result. It is posted on the PR.
+  - Actioned: `uninstall` builds its paths in one walk where it had three. The unlink that takes a skill's empty directory with it is one helper, which `remove_previous` uses too. `install_command` and `uninstall_command` share the rule for the location flag. The uninstall tests' path helper lost an argument it never read. None of these changes behavior, so no test was added, and the existing tests pass unchanged.
+  - Conscious no-ops: a removal that fails partway reports only the path that failed, as the existing removals do, and a dry run lists every path first. `kept` repeats a short split of the selection. `_installed_skills` and `uncarried_skills` keep their own walk, since the shared one gives no per-skill grouping. The same-file comparison is quadratic over a few dozen paths. The note for other skills left by a full install stays inline in `run_check`.
+  - Full checks at 757158d: ruff check and format clean, pyrefly 0 errors, 660 tests passed, coverage 99.22 percent.
+
+## Retrospective
+
+- Running the unverified claim first paid for itself. The carried stub did fail without the host, as reasoned, but seeing the failure moved the fix: the fault was a repository that commits a stub without requiring the host, so all three candidates for decision 5 (a per-skill prefix, a host-wide prefix, a longer stub) gave way to a warning read from the requirements.
+- The decisions were settled while the code was being written, not before activation, and one of them stayed open past the last commit. That left the plan built but not marked implemented until the close. A plan that lists decisions should have each one answered, or handed to someone by name, before it is activated.
+- Two departures from the order held up. A foreign file left in place is a note and exit 0, since no flag could ever make the command pass otherwise. And a named check now points at the uninstall when a full install's stubs are still there, which is the gap the plan's own "what is there today" described and its order forgot.
+- Every confirmed review finding was duplication inside the new function or beside an existing one: the same path walk written three times, an unlink step copied from `remove_previous`, a flag rule copied from `install_command`. A removal written next to two existing removals should start from what they share.
+- Leaving the declared lines alone follows from a choice made long before this plan: a line carries no stamp. Anything a host writes without a record of having written it cannot be safely taken back, and that is worth weighing the next time something unstamped is added.

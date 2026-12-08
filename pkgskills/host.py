@@ -546,11 +546,7 @@ class Host:
         ``names`` are the skills the command is narrowed to. They follow the
         subcommand and come before every option: ``<cli> install NAME --local``.
         """
-        parts = [self.invocation(mode), "install", *names]
-        if mode == "local":
-            parts.append("--local")
-        elif self.default_mode != "global":
-            parts.append("--global")
+        parts = [self.invocation(mode), "install", *names, *self._mode_flag(mode)]
         if check:
             parts.append("--check")
         if force:
@@ -560,6 +556,27 @@ class Host:
     def check_command(self, mode: Mode, *, names: Sequence[str] = ()) -> str:
         """The mode-correct ``install --check`` command."""
         return self.install_command(mode, names=names, check=True)
+
+    def uninstall_command(self, mode: Mode, *, names: Sequence[str] = ()) -> str:
+        """The mode-correct ``uninstall`` command, without the ``--yes`` it needs.
+
+        Printed for a person to read and then run, so the confirmation is left
+        for them to add. ``names`` come before the options, as in
+        :meth:`install_command`.
+        """
+        return " ".join(
+            [self.invocation(mode), "uninstall", *names, *self._mode_flag(mode)]
+        )
+
+    def _mode_flag(self, mode: Mode) -> tuple[str, ...]:
+        """The location flag a command for ``mode`` carries.
+
+        ``--local`` always, and ``--global`` unless global is the host's
+        default, where the bare command already means it.
+        """
+        if mode == "local":
+            return ("--local",)
+        return () if self.default_mode == "global" else ("--global",)
 
     def skill_command(self, mode: Mode, subcommand: str | None = None) -> str:
         """The command that prints a skill body for ``mode``."""

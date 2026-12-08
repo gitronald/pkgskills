@@ -14,6 +14,7 @@ from pkgskills.artifacts import (
     InstallReport,
     LineCheck,
     LineWrite,
+    UninstallReport,
     artifact_path,
     check,
     check_lines,
@@ -21,6 +22,7 @@ from pkgskills.artifacts import (
     install,
     installed_mode,
     printing_mode,
+    uninstall,
 )
 from pkgskills.cli import register, typer_app
 from pkgskills.frontmatter import Frontmatter, split_frontmatter
@@ -71,6 +73,7 @@ __all__ = [
     "Skill",
     "SkillSpec",
     "SpecError",
+    "UninstallReport",
     "Violation",
     "artifact_path",
     "check",
@@ -85,4 +88,5 @@ __all__ = [
     "run",
     "split_frontmatter",
     "typer_app",
+    "uninstall",
 ]
