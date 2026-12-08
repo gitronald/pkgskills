@@ -1,8 +1,8 @@
 ---
 id: 18
 slug: carried-skills
-status: draft
-branch:
+status: active
+branch: feature/018-carried-skills
 created: 2026-12-07T20:19:26-08:00
 concluded:
 pr:
@@ -141,3 +141,11 @@ none are settled here so the work can start. Each is open to change at review:
   full install's files are byte-identical before and after
 - **A copy kept on purpose and a leftover look alike.** Each rule in decision 2
   names the case it stops cleaning up
+
+## Log
+
+- **2026-12-07T20:53:16-08:00** — Activated.
+  - Branch: `feature/018-carried-skills`
+  - Base: `dev` at `854beae`
+  - Worktree: `.worktrees/018-carried-skills`
+  - PR: pending
