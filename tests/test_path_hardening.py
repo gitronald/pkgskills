@@ -191,12 +191,12 @@ def test_a_missing_copy_is_judged_where_the_other_harness_has_its_own(
     box: Sandbox,
 ) -> None:
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--local", "audit"])
+    runner.invoke(app, ["install", "audit", "--local"])
     (box.repo / ".claude/skills/audit/SKILL.md").unlink()
-    result = runner.invoke(app, ["install", "--check", "audit"])
+    result = runner.invoke(app, ["install", "audit", "--check"])
     assert result.exit_code == 1
     assert "missing local  .claude/skills/audit/SKILL.md" in result.output
-    assert "repair: uv run multihost install --local audit\n" in result.output
+    assert "repair: uv run multihost install audit --local\n" in result.output
     assert "global" not in result.output
 
 
@@ -282,14 +282,14 @@ def test_a_check_does_not_print_a_repair_the_install_would_refuse(
     box: Sandbox,
 ) -> None:
     app = typer_app(TWO)
-    runner.invoke(app, ["install", "--local", "tidy"])
+    runner.invoke(app, ["install", "tidy", "--local"])
     (box.repo / ".claude/skills/audit").symlink_to(box.repo / ".claude/skills/tidy")
-    result = runner.invoke(app, ["install", "--local", "--check", "audit"])
+    result = runner.invoke(app, ["install", "audit", "--local", "--check"])
     assert result.exit_code == 1
     assert "blocked: .claude/skills/audit/SKILL.md is the same file as" in (
         result.output
     )
-    assert "remove the link, then run `uv run multihost install --local audit`" in (
+    assert "remove the link, then run `uv run multihost install audit --local`" in (
         result.output
     )
     assert "repair:" not in result.output

@@ -267,8 +267,8 @@ runs in is better committed there, so everyone who clones it has the skill. Name
 the skills after `install` to install, or check, only those:
 
 ```bash
-yourtool install --local setup    # write the one stub into this repository
-yourtool install --local --check setup    # judge that stub and nothing else
+yourtool install setup --local    # write the one stub into this repository
+yourtool install setup --local --check    # judge that stub and nothing else
 ```
 
 `install` with no name still writes everything, and `--check` with no name still
