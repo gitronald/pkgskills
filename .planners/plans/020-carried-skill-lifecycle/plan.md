@@ -1,8 +1,8 @@
 ---
 id: 20
 slug: carried-skill-lifecycle
-status: draft
-branch:
+status: active
+branch: feature/020-carried-skill-lifecycle
 created: 2026-12-07T21:32:25-08:00
 concluded:
 pr:
@@ -117,3 +117,8 @@ a `PATH` without the host, the stub's own command.
   - How it is decided: from the requirements, parsed, never a text search. The lock file's package list when there is one, since it includes a host that arrives through another dependency. Otherwise the project file: `project.dependencies`, `project.optional-dependencies`, `dependency-groups`, the older `tool.uv.dev-dependencies`, and the project's own name, for a host that commits its own stub. Names are compared normalized. A repository with neither file gets the warning.
   - The stub's text stays as it is. Its last line already covers a command that is not found, and a change would make every committed local stub read drifted for little gain.
   - This leaves the plan with two parts: the command that drops skills, and this check.
+- **2026-12-07T21:59:35-08:00** — Activated.
+  - Branch: `feature/020-carried-skill-lifecycle`
+  - Base: `dev` at `34abd46`
+  - Worktree: `.worktrees/020-carried-skill-lifecycle`
+  - PR: pending

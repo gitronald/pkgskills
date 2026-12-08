@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### Changed
+
+- The commands a named install prints and renders put the skill names right
+  after `install`, before the options: `<cli> install NAME --local --check`,
+  where 0.7.0 wrote `<cli> install --local --check NAME`. Both orders run. A
+  stub from a named install under 0.7.0 reads `drifted` once, and its own
+  repair line rewrites it; a full install's files are unchanged.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

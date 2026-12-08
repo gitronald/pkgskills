@@ -534,24 +534,32 @@ class Host:
         return self.cli if mode == "global" else f"{self.local_prefix} {self.cli}"
 
     def install_command(
-        self, mode: Mode, *, force: bool = False, names: Sequence[str] = ()
+        self,
+        mode: Mode,
+        *,
+        force: bool = False,
+        names: Sequence[str] = (),
+        check: bool = False,
     ) -> str:
         """The mode-correct ``install`` command, the one the stamp names.
 
-        ``names`` are the skills the command is narrowed to, after the options.
+        ``names`` are the skills the command is narrowed to. They follow the
+        subcommand and come before every option: ``<cli> install NAME --local``.
         """
-        parts = [self.invocation(mode), "install"]
+        parts = [self.invocation(mode), "install", *names]
         if mode == "local":
             parts.append("--local")
         elif self.default_mode != "global":
             parts.append("--global")
+        if check:
+            parts.append("--check")
         if force:
             parts.append("--force")
-        return " ".join([*parts, *names])
+        return " ".join(parts)
 
     def check_command(self, mode: Mode, *, names: Sequence[str] = ()) -> str:
         """The mode-correct ``install --check`` command."""
-        return " ".join([self.install_command(mode), "--check", *names])
+        return self.install_command(mode, names=names, check=True)
 
     def skill_command(self, mode: Mode, subcommand: str | None = None) -> str:
         """The command that prints a skill body for ``mode``."""
