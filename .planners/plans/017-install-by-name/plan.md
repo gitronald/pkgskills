@@ -127,6 +127,9 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
    ones loaded from both places, and leaves a shadowed kind alone. Removal then
    agrees with the check, a carried skill stub survives a global install, and
    nothing reads git or needs a declaration
+
+   **Settled 2026-12-07, by the owner:** as recommended. `remove_stale_local`
+   removes only the kinds loaded from both places
 4. **Other artifact kinds.** Rules and declared lines are selected by the same
    means or always written. A rule that a repo-scoped skill depends on has to travel
    with it. Decide whether scope is a field on every `Artifact` or on `Skill` alone
