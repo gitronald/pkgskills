@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `pyproject.toml`, parsed and with names normalized. Only for a host on the default
   `uv run` prefix. `pkgskills.project.unrequired_reason` is the test.
 
+### Changed
+
+- A refusal or note about a path that is another file names that file from the
+  repository root, as the other paths in the line are printed, and says it is
+  reached "through a link or a name that differs only by case". An install's
+  refusal prints the path it refused the same way.
+
 ## [0.7.1] - 2026-12-07
 
 ### Changed
