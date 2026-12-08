@@ -157,3 +157,8 @@ none are settled here so the work can start. Each is open to change at review:
   - `pkgskills check` judges the skills present at some location when the repository holds a carried copy.
   - A consequence worth knowing: a named install over a full local install turns that stub into a carried one, and a full install turns it back.
 - **2026-12-07T20:55:56-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/41
+- **2026-12-07T20:56:33-08:00** — Docs and changelog, and one real host run against the branch.
+  - A host with four skills was run against this build in a throwaway repository and home: a named local install, the check line its stub prints (exit 0), a global install run in that repository (nothing removed), then the named and the bare check (both `ok`, with the shadow note and the loads-beside note).
+  - Not shown by that host: the per-skill printing prefix, since its bodies print the same command in either mode. The fixture tests cover it.
+  - Not verified: whether a carried stub runs in a fresh clone on a machine where the host is neither a dependency nor installed as a tool. The stub calls the host through the local prefix, which needs one of the two.
+  - Decision 7 (dropping skills) is not done here, as settled.

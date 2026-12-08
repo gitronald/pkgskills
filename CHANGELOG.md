@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a named check skips the lines and the host's `extra_checks`. Those set a
   repository up for the host as a whole. The `repair:` and `overwrite:` lines of a
   named check carry the names that have something to repair.
+- A file written by a named install carries one more stamp key,
+  `pkgskills-scope: "named"`. Its stub checks and repairs itself by name, a global
+  install leaves it in place whatever its kind, and it is not `stale` beside a
+  global copy: `--check` notes the pair instead. Files from a full install are
+  unchanged, and neither kind reads `drifted` under the other kind of check.
+  `is_carried` and `doubled_carried` read it, and `render`, `render_stub`,
+  `render_copy`, `render_stamp`, and `write_artifact` take `named`.
+- `installed_mode` and `printing_mode` take the artifact being printed, so
+  `<cli> skill NAME` uses the prefix that skill's own stub does when one skill is
+  local and another global. `rule` and `agent` do the same.
+- `pkgskills check` judges, in a repository that carries a named install's files,
+  the skills present at some location, and not the ones left out.
 - `Host` refuses a `Skill.needs` entry that is not one of its rules or agents, or
   that names more than one.
 
