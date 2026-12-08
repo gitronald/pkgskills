@@ -138,6 +138,7 @@ yourtool = "yourtool.cli:HOST"
 | `yourtool install --check` | Report `ok`, `drifted`, `stale`, `missing`, or `foreign` per file (and `unreadable` per declared line); exit 1 unless all ok, counting a host's own rows only where they gate. |
 | `yourtool install --force` | Replace files the host did not generate, and rewrite drifted lines. |
 | `yourtool install [SKILL]...` | Narrow any of the above to the named skills. See [One skill of several](#one-skill-of-several). |
+| `yourtool uninstall [SKILL]... [--local/--global] --yes` | Remove the files the host generated, everything or the named skills. Without `--yes` it lists what it would remove and exits 1. See [Removing what was installed](#removing-what-was-installed). |
 | `yourtool permissions [--level L] [--global] [--apply] [--codex]` | Print or apply an automation-level allow-rule profile; `--codex` prints a Codex rules fragment and refuses `--apply` (only when the host declares one). |
 
 The enclosing repository is the nearest ancestor of the working directory
@@ -309,6 +310,62 @@ a full install as it is, without the key, so repairing one stub by name does not
 make it a carried one. A full install writes every file without the key.
 When a check with no name finds some skills in the repository and others
 nowhere, it fails as before and prints the named check to run instead.
+
+A repository that already has a full local install gets to one carried skill by
+[uninstalling the others](#removing-what-was-installed). A named check there
+prints that command while another skill's stub from the full install is still in
+place.
+
+### A carried stub needs the host
+
+A local stub calls the host through `uv run`, which finds the command in the
+repository's own environment. A clone has the host there only when the
+repository requires it. So a local install warns, and `install --check` notes
+without failing, when the repository does not:
+
+```
+warning: this repository does not require yourtool (uv.lock does not list it), so `uv run yourtool` fails in a clone where yourtool is not installed some other way; add yourtool to the repository's dependencies
+```
+
+The answer is read from parsed requirements at the repository root. `uv.lock`
+decides when there is one, since its package list includes a host that arrives
+through another dependency. Otherwise `pyproject.toml` does: the dependencies,
+optional dependencies, dependency groups, `tool.uv.dev-dependencies`, and the
+project's own name, for a host that commits its own stubs. Names are compared
+normalized. A repository with neither file gets the warning. A host that sets
+its own `local_prefix` has said where its command comes from and is not judged.
+
+### Removing what was installed
+
+```bash
+yourtool uninstall --local              # list what would be removed, exit 1
+yourtool uninstall --local --yes        # remove every file the host generated here
+yourtool uninstall --local audit --yes  # remove one skill, keep the rest
+```
+
+`uninstall` takes `--local` or `--global` as `install` does, with the host's
+default mode when neither is given, and removes nothing without `--yes` (`-y`).
+It prints each path it removes.
+
+- Only a plain file the host generated is deleted. A hand-written file, a
+  symlink, a directory, or another package's file at one of the paths is left
+  and named, and so is a path that reaches a file that is staying through a
+  link. A skill's directory goes with its stub when nothing else is in it.
+- With no name it removes every artifact's file at that location, and any
+  stamped file at a [previous name](#renaming-an-artifact).
+- With names it removes those skills and the rules and agents they
+  [need](#one-skill-of-several), except one that a skill still installed there
+  needs too. A rule or agent no named skill needs is not touched.
+- A named uninstall at the local location marks what remains as carried: the
+  skills still installed there, and what they need, get the stamp a named
+  install writes. That is the whole step from a full local install to a
+  repository that carries some of the skills.
+- The [declared lines](#one-line-in-a-file-the-host-does-not-own) and whatever
+  an [`after_install` hook](#hooks-for-host-specific-work) set up are left in
+  place. A full uninstall names each line it left.
+
+A global uninstall removes the copies that serve every repository on the
+machine and leaves each repository's own files alone.
 
 ## The stamp and the check
 
