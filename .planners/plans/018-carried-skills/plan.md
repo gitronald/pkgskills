@@ -9,3 +9,112 @@ pr:
 ---
 
 # Make a carried skill check and survive on its own
+
+## Plan
+
+### Goal
+
+Plan 017 let an install, and its check, name a subset of a host's skills, so a
+repository can carry one skill of several. A review of the merged work found the
+carried case still unfinished in five places. Finish it, so a skill committed to
+a repository checks clean, repairs itself narrowly, and is left alone on a
+machine that also has the host installed globally.
+
+### What the review found
+
+Each was reproduced against the fixture hosts or a real host unless marked.
+
+1. **The stub's own self-check undoes the narrowing.** A generated stub tells its
+   reader to run the bare `<cli> install --check`, and to run the bare install
+   when that is not `ok`. In a repository that carries one skill of several, the
+   bare check exits 1 on the skills left out, and the repair it prints writes all
+   of them, the declared lines, and runs `after_install`. The note plan 017 added
+   names the right command, and the stub's prose points past it
+2. **A global install still deletes half of what a repository carries.**
+   Decision 3 of plan 017 exempted the kinds a harness shadows. A Codex skill
+   copy, and a rule or agent a carried skill `needs`, are loaded from both places,
+   so they read `stale` beside a global install, and the next global install run
+   in that repository removes them from its working tree. Until then the named
+   check fails there
+3. **Printed bodies take their prefix from the host, not the skill.**
+   `installed_mode` answers once for the whole host, in the host's mode order. With
+   one skill local and another global, `<cli> skill <name>` can print bare
+   commands inside a body whose stub runs `uv run <cli>`, or the reverse
+4. **`pkgskills check` cannot be narrowed.** The cross-host check passes no names,
+   so it exits 1 in every repository that carries a skill
+5. **Nothing removes a skill that was installed and is no longer wanted.** A
+   repository that once ran `install --local` and now wants to carry one skill has
+   no command to drop the rest, and a named check does not mention them. Plan 017
+   left this out of scope; narrowing makes it a routine need
+
+Also to settle here: plan 017 made a named install skip the declared lines and
+`after_install`, and a named check skip the lines and `extra_checks`. That was
+decided in implementation and never confirmed. It leaves a carried skill with no
+way to get a hook it depends on.
+
+### Decisions
+
+1. **What the stub's self-check says.** Candidates:
+   - **Always named**: every stub checks itself and what it needs, and repairs
+     only that. Simple, and right for a carried stub. A stub from a full install
+     then stops reporting drift in the host's lines, its `extra_checks` rows, and
+     any rule it does not declare a need for, which a host with one skill and
+     several rules relies on today. Every installed stub reads `drifted` once
+   - **Named only when the install was named**: the stub records how it was
+     installed, and renders its check to match. A full install keeps the bare
+     check. The check must then know which render to compare a stub against, so
+     the narrowing has to be readable from the file (a stamp key)
+   - **Bare, with the check itself made tolerant**: no change to the stub; the
+     bare check stops failing on skills absent from a repository that carries
+     others. Plan 017's decision 2 rejected this, since it hides a deleted stub
+
+   Recommended: the second. It keeps a full install's stub as it is, costs no
+   drift for existing installs, and gives the carried stub a check and a repair
+   that match what was installed
+2. **What a global install removes beside a carried skill.** Candidates: remove
+   a local copy only on a real switch of mode (the install found the host
+   resolved to `local` before it wrote), the line plan 008 drew for resyncing;
+   never remove a copy whose stamp records a named install, if decision 1 adds
+   that key; or leave it as it is and document that carrying is for Claude Code.
+   Recommended: the stamp key, if decision 1 takes it, since the file then says
+   it is meant to stay and nothing reads git
+3. **Whether a kept local copy of a both-loaded kind is still `stale`.** A carried
+   Codex stub beside a global one is a live duplicate with the same text. Decide
+   whether the check calls it `ok` with a note, as it does a shadowed stub
+4. **Mode resolution per skill.** `installed_mode` gains an optional artifact, and
+   `skill`, `doc`, and the stub render ask for the skill being printed
+5. **Lines, `after_install`, and `extra_checks` on a named run.** Keep the skip,
+   or call `after_install` with `InstallReport.names` set and let the host decide.
+   Recommended: keep the skip until a host needs otherwise, and say so in the plan
+6. **`pkgskills check`** judges only the skills present locally when a host has
+   none at its global location, or takes names per host. To be decided
+7. **Dropping skills.** A flag on `install` that removes the generated stubs a
+   named install did not select, or a separate command. Could be its own plan
+
+### Out of scope
+
+- Path aliasing, directories at a target, and case-insensitive names, which are
+  plan 019's
+- How a local stub calls the CLI where the host is not a dependency of the
+  repository (`local_prefix`). Confirm with one real host whether the carried
+  stub runs in a fresh clone, and open a plan if it does not
+
+### Implementation order
+
+1. Settle decisions 1 to 3 with the owner, and record the answers here
+2. `stamp.py` and `rendering.py`: the key that records a narrowed install, if
+   decision 1 takes it, and the stub's check and repair lines
+3. `artifacts.py`: removal and `stale` as decisions 2 and 3 settle, and
+   `installed_mode` per artifact
+4. `cli.py`: `skill` and `doc` printing by the skill's mode, and `pkgskills check`
+5. Tests for each numbered finding above, written from its reproduction
+6. Run one real host against the branch before closing, which plan 017 did not
+7. Docs and changelog
+
+### Risks
+
+- **A stamp change makes every installed file read `drifted` once.** A key written
+  only for a narrowed install avoids that for full installs. A test pins that a
+  full install's files are byte-identical before and after
+- **A copy kept on purpose and a leftover look alike.** Each rule in decision 2
+  names the case it stops cleaning up
