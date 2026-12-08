@@ -158,6 +158,11 @@ def _copy_command(app: typer.Typer, host: Host, kind: Kind) -> None:
     app.command(kind.value)(show)
 
 
+#: What to do about a path that is another file's: the same words wherever a
+#: check or an install says it. A name that differs only by case has no link.
+_REMOVE_LINK = "remove the link if there is one"
+
+
 def _relative(path: Path, root: Path) -> Path:
     try:
         return path.relative_to(root)
@@ -254,7 +259,7 @@ def _repair_hints(
             what = (
                 f"remove the directory at {_relative(path, root)}"
                 if path.is_dir()
-                else f"{_relative(path, root)} is {reason}; remove the link"
+                else f"{_relative(path, root)} is {reason}; {_REMOVE_LINK}"
             )
             hints.append(f"blocked: {what}, then run `{after}`")
         if not foreign and not blocked and (rows_here or missing):
@@ -487,9 +492,11 @@ def run_install(
                 "Re-run with --force to replace it."
             )
         else:
+            # Removing a path that is another artifact's file removes that file.
+            fix = "remove it" if exc.path.is_dir() else _REMOVE_LINK
             _err(
                 f"cannot write {where}: {exc.reason}. --force does not "
-                "change that; remove it, then install again."
+                f"change that; {fix}, then install again."
             )
         raise typer.Exit(1) from None
     except OSError as exc:

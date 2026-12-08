@@ -67,9 +67,18 @@ def test_an_install_refuses_a_target_that_is_another_artifacts_file(
     before = tidy.read_text()
     (box.repo / ".claude/skills/audit").symlink_to(box.repo / ".claude/skills/tidy")
     for force in (False, True):
-        with pytest.raises(inst.ForeignArtifactError, match="same file"):
+        with pytest.raises(inst.ForeignArtifactError) as raised:
             inst.install(TWO, box.repo, "local", names=["audit"], force=force)
+        assert str(raised.value).startswith(
+            ".claude/skills/audit/SKILL.md: the same file as "
+            ".claude/skills/tidy/SKILL.md, reached through a link"
+        )
     assert tidy.read_text() == before
+
+
+def test_a_refusal_raised_without_a_root_names_its_path_in_full() -> None:
+    error = inst.ForeignArtifactError(Path("/somewhere/SKILL.md"), "no stamp")
+    assert str(error) == "/somewhere/SKILL.md: no stamp"
 
 
 # -- 2. a previous name that reaches a current file --------------------------
@@ -290,9 +299,10 @@ def test_a_check_does_not_print_a_repair_the_install_would_refuse(
         "blocked: .claude/skills/audit/SKILL.md is the same file as "
         ".claude/skills/tidy/SKILL.md, reached through a link"
     ) in result.output
-    assert "remove the link, then run `uv run multihost install audit --local`" in (
-        result.output
-    )
+    assert (
+        "remove the link if there is one, then run "
+        "`uv run multihost install audit --local`"
+    ) in result.output
     assert "repair:" not in result.output
     refused = runner.invoke(app, ["install", "audit", "--local"])
     assert refused.exit_code == 1
@@ -300,6 +310,7 @@ def test_a_check_does_not_print_a_repair_the_install_would_refuse(
         "cannot write .claude/skills/audit/SKILL.md: the same file as "
         ".claude/skills/tidy/SKILL.md, reached through a link"
     ) in refused.output
+    assert "remove the link if there is one, then install again" in refused.output
 
 
 def test_a_blocked_line_names_the_forced_install_beside_a_foreign_file(

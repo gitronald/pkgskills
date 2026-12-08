@@ -53,11 +53,32 @@ Status = Literal["ok", "drifted", "stale", "missing", "foreign"]
 LineStatus = Literal["ok", "drifted", "missing", "unreadable"]
 
 
-class ForeignArtifactError(Exception):
-    """A write was refused because the target is not ours to replace."""
+def _from_root(path: Path, root: Path | None) -> Path:
+    """``path`` as named from ``root`` when it is inside it, else in full."""
+    if root is None:
+        return path
+    try:
+        return path.relative_to(root)
+    except ValueError:
+        return path
 
-    def __init__(self, path: Path, reason: str, *, forceable: bool = True) -> None:
-        super().__init__(f"{path}: {reason}")
+
+class ForeignArtifactError(Exception):
+    """A write was refused because the target is not ours to replace.
+
+    The message names ``path`` from ``root`` when one is given, as a reason
+    that names a second path does. ``path`` itself is kept as it was passed.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        reason: str,
+        *,
+        forceable: bool = True,
+        root: Path | None = None,
+    ) -> None:
+        super().__init__(f"{_from_root(path, root)}: {reason}")
         self.path = path
         self.reason = reason
         #: False when ``--force`` would not help: the target cannot be written
@@ -829,13 +850,9 @@ def _reaches_reason(twin: Path, root: Path) -> str:
     ``twin`` is named from ``root`` when it is inside it, as a repository's own
     paths are printed, and in full when it is not: the global copy.
     """
-    try:
-        shown = twin.relative_to(root)
-    except ValueError:
-        shown = twin
     return (
-        f"the same file as {shown}, reached through a link or a name that "
-        "differs only by case"
+        f"the same file as {_from_root(twin, root)}, reached through a link or "
+        "a name that differs only by case"
     )
 
 
@@ -884,7 +901,7 @@ def guard(
         path = artifact_path(host, art, mode, root, harness)
         reason = blocked_reason(host, art, mode, root, harness)
         if reason is not None:
-            raise ForeignArtifactError(path, reason, forceable=False)
+            raise ForeignArtifactError(path, reason, forceable=False, root=root)
     if force:
         return
     for art, harness in host.placements(names):
@@ -892,7 +909,7 @@ def guard(
         if occupied(path) and not is_generated(path, host):
             status, reason = classify(path, host, "", mode)
             raise ForeignArtifactError(
-                path, reason if status == "foreign" else "foreign"
+                path, reason if status == "foreign" else "foreign", root=root
             )
 
 
