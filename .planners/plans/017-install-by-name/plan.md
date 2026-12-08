@@ -1,8 +1,8 @@
 ---
 id: 17
 slug: install-by-name
-status: draft
-branch:
+status: active
+branch: feature/017-install-by-name
 created: 2026-12-07T18:17:54-08:00
 concluded:
 pr:
@@ -176,3 +176,11 @@ capability by raising its floor on this package and nothing else
   gap. Each narrowing in decision 2 names the case it stops reporting
 - **Several hosts depend on this package.** The change ships as a minor release, and
   each host takes it on its own schedule
+
+## Log
+
+- **2026-12-07T19:14:50-08:00** — Activated.
+  - Branch: `feature/017-install-by-name`
+  - Base: `dev` at `6d25d9a`
+  - Worktree: `.worktrees/017-install-by-name`
+  - PR: pending
