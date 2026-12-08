@@ -102,3 +102,12 @@ a `PATH` without the host, the stub's own command.
   a skill's path survives
 - **A shared need.** Removing one skill must not remove a rule another installed
   skill needs. The selection logic in `Host.select` already knows the needs
+
+## Log
+
+- **2026-12-07T21:35:49-08:00** — Step 1 run: a carried stub's command fails on a machine without the host.
+  - Setup: an empty scratch repository with no project file, a scratch home, and a `PATH` holding `uv` and the system directories only, so the host's CLI is not on it.
+  - Command: the check line a carried stub prints, `uv run <cli> install --local --check <skill>`.
+  - Result: `error: Failed to spawn: <cli>`, cause `No such file or directory (os error 2)`, exit 2. The same holds for the stub's `skill` command, which goes through the same prefix.
+  - So decision 5 is needed. The stub's last line does say the host is not installed when the command is not found, but the check line comes first and fails the same way.
+  - Not run: any candidate fix. A prefix that fetches the host (`uvx`) needs the host published and a network call, which this run did not make.
