@@ -1,10 +1,10 @@
 ---
 id: 20
 slug: carried-skill-lifecycle
-status: active
+status: done
 branch: feature/020-carried-skill-lifecycle
 created: 2026-12-07T21:32:25-08:00
-concluded:
+concluded: 2026-12-07T22:35:34-08:00
 pr: https://github.com/gitronald/pkgskills/pull/44
 ---
 
@@ -145,3 +145,11 @@ a `PATH` without the host, the stub's own command.
   - Actioned: `uninstall` builds its paths in one walk where it had three. The unlink that takes a skill's empty directory with it is one helper, which `remove_previous` uses too. `install_command` and `uninstall_command` share the rule for the location flag. The uninstall tests' path helper lost an argument it never read. None of these changes behavior, so no test was added, and the existing tests pass unchanged.
   - Conscious no-ops: a removal that fails partway reports only the path that failed, as the existing removals do, and a dry run lists every path first. `kept` repeats a short split of the selection. `_installed_skills` and `uncarried_skills` keep their own walk, since the shared one gives no per-skill grouping. The same-file comparison is quadratic over a few dozen paths. The note for other skills left by a full install stays inline in `run_check`.
   - Full checks at 757158d: ruff check and format clean, pyrefly 0 errors, 660 tests passed, coverage 99.22 percent.
+
+## Retrospective
+
+- Running the unverified claim first paid for itself. The carried stub did fail without the host, as reasoned, but seeing the failure moved the fix: the fault was a repository that commits a stub without requiring the host, so all three candidates for decision 5 (a per-skill prefix, a host-wide prefix, a longer stub) gave way to a warning read from the requirements.
+- The decisions were settled while the code was being written, not before activation, and one of them stayed open past the last commit. That left the plan built but not marked implemented until the close. A plan that lists decisions should have each one answered, or handed to someone by name, before it is activated.
+- Two departures from the order held up. A foreign file left in place is a note and exit 0, since no flag could ever make the command pass otherwise. And a named check now points at the uninstall when a full install's stubs are still there, which is the gap the plan's own "what is there today" described and its order forgot.
+- Every confirmed review finding was duplication inside the new function or beside an existing one: the same path walk written three times, an unlink step copied from `remove_previous`, a flag rule copied from `install_command`. A removal written next to two existing removals should start from what they share.
+- Leaving the declared lines alone follows from a choice made long before this plan: a line carries no stamp. Anything a host writes without a record of having written it cannot be safely taken back, and that is worth weighing the next time something unstamped is added.
