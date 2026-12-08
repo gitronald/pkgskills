@@ -138,7 +138,7 @@ yourtool = "yourtool.cli:HOST"
 | `yourtool install --check` | Report `ok`, `drifted`, `stale`, `missing`, or `foreign` per file (and `unreadable` per declared line); exit 1 unless all ok, counting a host's own rows only where they gate. |
 | `yourtool install --force` | Replace files the host did not generate, and rewrite drifted lines. |
 | `yourtool install [SKILL]...` | Narrow any of the above to the named skills. See [One skill of several](#one-skill-of-several). |
-| `yourtool uninstall [SKILL]... [--local/--global] --yes` | Remove the files the host generated, everything or the named skills. Without `--yes` it lists what it would remove and exits 1. See [Removing what was installed](#removing-what-was-installed). |
+| `yourtool uninstall [SKILL]... [--local/--global] [--yes]` | Remove the files the host generated, everything or the named skills. Without `--yes` it lists what it would remove and exits 1. See [Removing what was installed](#removing-what-was-installed). |
 | `yourtool permissions [--level L] [--global] [--apply] [--codex]` | Print or apply an automation-level allow-rule profile; `--codex` prints a Codex rules fragment and refuses `--apply` (only when the host declares one). |
 
 The enclosing repository is the nearest ancestor of the working directory
@@ -340,7 +340,7 @@ its own `local_prefix` has said where its command comes from and is not judged.
 ```bash
 yourtool uninstall --local              # list what would be removed, exit 1
 yourtool uninstall --local --yes        # remove every file the host generated here
-yourtool uninstall --local audit --yes  # remove one skill, keep the rest
+yourtool uninstall audit --local --yes  # remove one skill, keep the rest
 ```
 
 `uninstall` takes `--local` or `--global` as `install` does, with the host's

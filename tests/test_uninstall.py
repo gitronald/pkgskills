@@ -70,7 +70,7 @@ def test_a_full_local_install_is_reduced_to_one_carried_skill(box: Sandbox) -> N
     result = _run(TWO, "install", "--local", "--check", "tidy")
     assert result.exit_code == 0
     assert "1 other skill (audit) installed here by a full install" in result.stderr
-    assert "`uv run multihost uninstall --local audit`" in result.stderr
+    assert "`uv run multihost uninstall audit --local`" in result.stderr
 
     result = _run(TWO, "uninstall", "--local", "audit", "--yes")
     assert result.exit_code == 0
@@ -347,7 +347,7 @@ def test_uncarried_skills_are_only_a_full_installs(box: Sandbox) -> None:
 def test_the_printed_command_names_the_location() -> None:
     assert TWO.uninstall_command("global") == "multihost uninstall"
     assert TWO.uninstall_command("local", names=["a", "b"]) == (
-        "uv run multihost uninstall --local a b"
+        "uv run multihost uninstall a b --local"
     )
     local_first = dataclasses.replace(TWO, modes=("local", "global"))
     assert local_first.uninstall_command("global") == "multihost uninstall --global"

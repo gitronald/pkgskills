@@ -565,14 +565,15 @@ class Host:
         """The mode-correct ``uninstall`` command, without the ``--yes`` it needs.
 
         Printed for a person to read and then run, so the confirmation is left
-        for them to add.
+        for them to add. ``names`` come before the options, as in
+        :meth:`install_command`.
         """
-        parts = [self.invocation(mode), "uninstall"]
+        parts = [self.invocation(mode), "uninstall", *names]
         if mode == "local":
             parts.append("--local")
         elif self.default_mode != "global":
             parts.append("--global")
-        return " ".join([*parts, *names])
+        return " ".join(parts)
 
     def skill_command(self, mode: Mode, subcommand: str | None = None) -> str:
         """The command that prints a skill body for ``mode``."""
