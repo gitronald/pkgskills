@@ -124,3 +124,9 @@ a `PATH` without the host, the stub's own command.
   - PR: pending
 - **2026-12-07T22:01:31-08:00** — The requirement check is built: a local install warns, and a check notes without failing, where the repository does not require the host. The lock file's package list decides when it parses, else the project file, and a lock that does not parse falls back to the project file. Both are read at the repository root only. A check notes it only where a local copy is in place.
 - **2026-12-07T22:01:40-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/44
+- **2026-12-07T22:15:13-08:00** — Decisions 1, 3, and 4 are settled by the owner. Decision 2 is open on one point.
+    - Decision 1: a separate command, `<cli> uninstall [SKILL]...`. No `--only` flag on a named install.
+    - Decision 3: `--local` or `--global` as on install, with the host's default. At either location the command removes nothing without `--yes` (`-y`): without it, it lists what it would remove and exits 1.
+    - Decision 4: a named local uninstall marks what remains as carried. No `--carry` flag on a named install.
+    - Decision 2, settled part: only a plain file the host generated is removed, never a foreign one.
+    - Decision 2, open: the owner asked why the recommendation leaves the declared lines in place. Until that is answered the command leaves them and names each one in a note.
