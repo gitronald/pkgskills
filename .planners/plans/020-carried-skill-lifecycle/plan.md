@@ -9,3 +9,96 @@ pr:
 ---
 
 # Drop skills a repository no longer carries, and run a carried stub without the host
+
+## Plan
+
+### Goal
+
+Plans 017 and 018 let a repository carry one skill of several, and marked the
+files a named install writes so later runs leave them alone. Two parts of that
+story have no answer yet: how a repository gets from a full install to carrying
+one skill, and whether a carried stub works for the person it was committed for,
+who cloned the repository and has not installed the host.
+
+### What is there today
+
+- A named install writes a file with the stamp key `pkgskills-scope: "named"`,
+  unless a full install's file is already there, which it leaves without the key
+- A full install writes every file without the key
+- Nothing removes a generated file except a global install (local copies of a
+  kind loaded from both places, unless carried) and a rename (previous names).
+  Plan 017 put "removing a skill that was installed and is no longer wanted" out
+  of scope
+- So a repository that once ran `install --local` has every stub, none carried.
+  To carry one, its owner deletes the others by hand, deletes the one to keep,
+  and installs it again by name. No command says so, and a named check does not
+  mention the files left behind
+- A local stub calls the host through `Host.local_prefix`, `uv run` by default.
+  `uv run <cli>` finds the command in the repository's own environment or on
+  `PATH`. A clone of a repository that does not depend on the host, on a machine
+  where the host is not installed as a tool, has neither
+
+### Not verified
+
+Whether a carried stub fails in that last case was reasoned from how `uv run`
+resolves a command and was not run. The first step is to run it: a fresh clone,
+a `PATH` without the host, the stub's own command.
+
+### Decisions
+
+1. **How a repository drops skills.** Candidates:
+   - **A flag on a named install**: `<cli> install --local NAME --only` removes
+     the host's generated local files outside the selection, and marks the
+     selection carried. One command for "this repository carries only these"
+   - **A separate command**: `<cli> uninstall [NAME]...` removes generated files
+     for the named skills, or for everything. Composes with what exists, and is
+     the more familiar verb
+   - **Both**
+
+   Recommended: the separate command, with the flag left out until it is asked
+   for. Removal is easier to reason about as its own step, and it also answers
+   "remove this host from this repository", which nothing does today
+2. **What an uninstall may delete.** Only a plain file the host generated, as
+   `remove_stale_local` and `remove_previous` already require, never a foreign
+   one. Whether it removes the rules and agents a skill needs when no remaining
+   skill needs them, and whether it touches declared lines and what
+   `after_install` wired
+3. **Which location.** `--local` or `--global` as on install, with the host's
+   default. An uninstall at the global location affects every repository, so
+   decide whether it needs a second confirmation or just the flag
+4. **Turning a full install's file into a carried one.** Since a named install
+   leaves it alone, there is no direct way. Either the uninstall of the others
+   marks what remains, or a named install gains a flag that says "carry this"
+5. **A carried stub on a machine without the host**, if step 1 shows it fails.
+   Candidates: a per-skill prefix (`Skill(..., local_prefix="uvx --from <dist>")`),
+   so a carried skill can call the host without it being installed; a host-wide
+   prefix the host already controls, documented for this case; or a stub that
+   says how to get the host when its command is not found, which it partly does
+
+### Out of scope
+
+- Uninstalling the package itself
+- A volume that ignores case and Windows paths, beyond what plan 019 covered. The
+  same-file comparison was run once on a Windows-side folder, where two names
+  differing by case compared as one file
+
+### Implementation order
+
+1. Run the carried stub in a clone without the host, and record the result
+2. Settle decisions 1 to 4 with the owner, and 5 if step 1 calls for it
+3. `artifacts.py`: the removal, with the same generated-only test the existing
+   removals use, and the same-file test from plan 019 before any unlink
+4. `cli.py`: the command, with what it removed printed one path per line, and a
+   refusal that names any foreign file it left
+5. Tests: a full local install reduced to one carried skill, an uninstall that
+   meets a foreign file, a needed rule shared by a remaining skill, and the
+   global location
+6. Docs and changelog
+
+### Risks
+
+- **A command that deletes files.** It removes only what the host's stamp says
+  the host wrote, and prints each path. A test pins that a hand-written file at
+  a skill's path survives
+- **A shared need.** Removing one skill must not remove a rule another installed
+  skill needs. The selection logic in `Host.select` already knows the needs
