@@ -1096,6 +1096,22 @@ def _remaining(
     return host.select(staying) if staying else ()
 
 
+def _reaches_reason(twin: Path, root: Path) -> str:
+    """Why a path is left: it is ``twin``, a file that is staying.
+
+    ``twin`` is named from ``root`` when it is inside it, as a repository's own
+    paths are printed, and in full when it is not: the global copy.
+    """
+    try:
+        shown = twin.relative_to(root)
+    except ValueError:
+        shown = twin
+    return (
+        f"the same file as {shown}, reached through a link or a name that "
+        "differs only by case"
+    )
+
+
 def uninstall(
     host: Host,
     root: Path,
@@ -1170,7 +1186,7 @@ def uninstall(
             continue
         twin = next((keep for keep in staying if same_file(path, keep)), None)
         if twin is not None:
-            left.append((path, f"the same file as {twin}, reached through a link"))
+            left.append((path, _reaches_reason(twin, root)))
             continue
         if not is_generated(path, host):
             # An unstamped file at a previous name was never ours to report.

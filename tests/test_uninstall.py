@@ -183,7 +183,14 @@ def test_a_path_that_reaches_a_skill_that_stays_is_left(box: Sandbox) -> None:
     (skills / "audit").symlink_to(skills / "tidy")
     report = inst.uninstall(TWO, box.repo, "local", names=["audit"])
     assert not report.removed
-    assert [path for path, _ in report.left] == [skills / "audit/SKILL.md"]
+    kept = (skills / "tidy/SKILL.md").relative_to(box.repo)
+    assert report.left == (
+        (
+            skills / "audit/SKILL.md",
+            f"the same file as {kept}, reached through a link or a name that "
+            "differs only by case",
+        ),
+    )
     assert (skills / "tidy/SKILL.md").is_file()
 
 
