@@ -1,7 +1,7 @@
 ---
 id: 17
 slug: install-by-name
-status: active
+status: implemented
 branch: feature/017-install-by-name
 created: 2026-12-07T18:17:54-08:00
 concluded:
@@ -206,3 +206,4 @@ capability by raising its floor on this package and nothing else
   - `installed_mode` is unchanged: beside a global install it resolves to global, which is how the stub that loads was rendered, and in a clone with only the carried stub it resolves to local
   - 24 tests in tests/test_install_by_name.py; suite 574 passed, coverage 99%; ruff and pyrefly clean
   - README section "One skill of several" and the changelog under Unreleased
+- **2026-12-07T19:27:53-08:00** — Implemented: 4 commits ahead of `dev`.
