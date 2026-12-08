@@ -135,7 +135,7 @@ yourtool = "yourtool.cli:HOST"
 | `yourtool agent [NAME] [--list]` | Print an agent definition (only when the host ships agents). |
 | `yourtool install` | Write every artifact for the host's default mode — under `~/.claude/` and `~/.agents/` unless the host restricts its `modes`. |
 | `yourtool install --local` / `--global` | Write them under the enclosing repository, or under `~/.claude/` and `~/.agents/`. Naming a mode the host does not declare is an error. |
-| `yourtool install --check` | Report `ok`, `drifted`, `stale`, `missing`, or `foreign` per file (and `unreadable` per declared line); exit 1 unless all ok. |
+| `yourtool install --check` | Report `ok`, `drifted`, `stale`, `missing`, or `foreign` per file (and `unreadable` per declared line); exit 1 unless all ok, counting a host's own rows only where they gate. |
 | `yourtool install --force` | Replace files the host did not generate, and rewrite drifted lines. |
 | `yourtool install [SKILL]...` | Narrow any of the above to the named skills. See [One skill of several](#one-skill-of-several). |
 | `yourtool permissions [--level L] [--global] [--apply] [--codex]` | Print or apply an automation-level allow-rule profile; `--codex` prints a Codex rules fragment and refuses `--apply` (only when the host declares one). |
@@ -193,7 +193,7 @@ locally is exempt, since it has no global copy to overwrite.
 A file's mode is the one its location implies. A stub rendered for local mode
 and carried to the global path reads as drifted, because the commands inside
 it are wrong where it sits. When both a global and a local copy of a skill
-exist, Claude Code loads the global one; `install` and `--check` say so.
+exist, Claude Code loads the global one; a local `install` and `--check` say so.
 Codex loads both, so its local copy is reported as `stale` once a global
 install resolves.
 
@@ -264,7 +264,7 @@ the skills after `install` to install, or check, only those:
 
 ```bash
 yourtool install --local setup    # write the one stub into this repository
-yourtool install --check setup    # judge that stub and nothing else
+yourtool install --local --check setup    # judge that stub and nothing else
 ```
 
 `install` with no name still writes everything, and `--check` with no name still
@@ -290,9 +290,12 @@ A stub a repository carries survives a global install run inside it. Under Claud
 Code the global skill shadows the local one, so the carried stub is inert on a
 machine that has both, and `install` leaves it alone. A local copy of a kind the
 harness loads from both places (a rule, an agent, a Codex skill) is still
-removed, since that one is a live duplicate. When a check with no name finds
-some skills and not others, it fails as before and prints the named check to run
-instead.
+removed, since that one is a live duplicate. So on a machine with a global
+install, a carried Codex stub, or a rule a carried skill needs, reads `stale` and
+is removed by the next global install run there. When a check with no name finds
+some skills in the repository and others nowhere, it fails as before and prints
+the named check to run instead. `pkgskills check` takes no names, so it fails in
+such a repository too.
 
 ## The stamp and the check
 
@@ -336,11 +339,14 @@ content did not change. What sits at the path decides the verdict:
 `install` refuses to touch a foreign file without `--force`, and it checks
 every target before writing the first one, so a refused rule never leaves a
 half-installed skill behind. With `--force`, a symlink is replaced by a plain
-file rather than written through. A fresh global install removes per-repo
-copies the host generated earlier; a local install never deletes the global
-copy that serves other repositories.
+file rather than written through. A fresh global install removes the per-repo
+copies the host generated earlier of the kinds a harness loads from both places
+(rules, agents, Codex skills), and leaves a Claude Code skill stub, which the
+global one shadows. A local install never deletes the global copy that serves
+other repositories.
 
-`install --check` ends with what to run. `repair:` is the plain `install`, which
+`install --check` ends with what to run. `repair:` is the plain `install`
+(carrying the names of a named check that have something to repair), which
 touches only generated files and appends missing lines. `overwrite:` is the
 `--force` form and names what it would replace; it appears for a foreign file or
 a drifted line, either of which may be deliberate. A mode holding a foreign file
@@ -370,7 +376,7 @@ which is recognized without a declaration.
 
 A matching file counts as generated everywhere. It reads `drifted`, a bare
 `install` overwrites it, edits included, and it is removed as a stale local copy
-or at a previous name. That is how a current stamp is treated, so declare a
+(of a kind loaded from both places) or at a previous name. That is how a current stamp is treated, so declare a
 pattern only for a stamp that also told readers not to edit the file, and match
 it exactly, with any version token as `\S+`. A loose pattern hands `install` a
 hand-written file. Drop a pattern once no supported upgrade starts from a release
@@ -530,7 +536,8 @@ still found.
 ## Hooks for host-specific work
 
 `Host.after_install` receives an `InstallReport` once every artifact is on
-disk: the mode, the root, the paths written, removed, and shadowed, the mode
+disk, after a full install and not after one narrowed to [named
+skills](#one-skill-of-several): the mode, the root, the paths written, removed, and shadowed, the mode
 that was installed before (`previous`), the user's `force` consent, what
 happened to each declared line, and the files removed or left at previous
 names. Use it for follow-up the library cannot know about; shell out through
@@ -539,7 +546,7 @@ and its siblings, so an inherited location variable cannot aim a commit at
 another repository.
 
 `Host.extra_checks` is the read side of the same idea. Called with `(host,
-root, mode)` during `install --check`, it returns `ExtraCheck(label, status,
+root, mode)` during an `install --check` with no skill named, it returns `ExtraCheck(label, status,
 gates, note)` rows for per-clone state `pkgskills` cannot see. They print in the
 same table, and only the rows that say they gate fold into the exit code — a
 hook that is not registered in this clone deserves a line without calling a
@@ -547,7 +554,9 @@ correct install broken.
 
 Hosts that need extra flags keep their own `install` command and call
 `pkgskills.install(host, root, mode, force=...)` and
-`pkgskills.check(host, root, mode)` directly.
+`pkgskills.check(host, root, mode)` directly. Both take `names=` to narrow the
+run to named skills; `Host.select(names)` gives the artifacts that covers, and
+raises `ValueError` for a name that is not one of the host's skills.
 
 ## Automation levels
 
