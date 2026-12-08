@@ -33,7 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A refusal or note about a path that is another file names that file from the
   repository root, as the other paths in the line are printed, and says it is
   reached "through a link or a name that differs only by case". An install's
-  refusal prints the path it refused the same way.
+  refusal prints the path it refused the same way, as does the message of the
+  `ForeignArtifactError` an install raises. For such a path, a check and a
+  refused install both say to remove the link if there is one, where the
+  install said "remove it".
 
 ## [0.7.1] - 2026-12-07
 
