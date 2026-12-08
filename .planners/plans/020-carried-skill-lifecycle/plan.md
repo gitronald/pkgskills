@@ -130,3 +130,11 @@ a `PATH` without the host, the stub's own command.
     - Decision 4: a named local uninstall marks what remains as carried. No `--carry` flag on a named install.
     - Decision 2, settled part: only a plain file the host generated is removed, never a foreign one.
     - Decision 2, open: the owner asked why the recommendation leaves the declared lines in place. Until that is answered the command leaves them and names each one in a note.
+- **2026-12-07T22:19:09-08:00** — The uninstall command is built, with the declared lines left in place while decision 2 is open on them.
+    - `<cli> uninstall [SKILL]... [--local/--global] --yes`. Without `--yes` it lists what it would do and exits 1 when there is anything to do.
+    - A named uninstall keeps a rule or agent that a skill still installed at the location needs, and does not touch one that no named skill needs. A skill counts as installed when anything sits at its path, generated or not.
+    - Before each unlink a path is compared, as a file, with every file that stays: the other location's copies and the files of the artifacts not being removed. A match is left and named.
+    - A departure from step 4 of the order: a foreign file left in place is named in a note and the command exits 0, not 1. No flag could make it pass otherwise, since nothing deletes a foreign file.
+    - Marking what remains as carried rewrites those files from the current render, so a remaining file that had drifted is repaired by it. Only the skills still installed and what they need are marked.
+    - Added beyond the order: a named check notes another skill's stub left by a full local install and prints the uninstall for it, which the plan lists as missing today.
+    - Run for real in a scratch repository with the fixture host: full local install, named check, uninstall of one skill without and with `--yes`, named check again, full uninstall. Each printed what the tests expect.

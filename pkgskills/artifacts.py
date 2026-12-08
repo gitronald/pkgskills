@@ -148,6 +148,31 @@ class InstallReport:
     names: tuple[str, ...] = field(default_factory=tuple)
 
 
+@dataclass(frozen=True)
+class UninstallReport:
+    """What an uninstall removed, or with ``dry_run`` would remove.
+
+    ``removed`` are the generated files it deleted. ``left`` are the paths it
+    would not delete, each with the reason: something the host did not
+    generate, or a path that reaches a file being kept. ``kept`` are the rules
+    and agents a removed skill needs that a skill still installed needs too.
+    ``carried`` are the remaining files it marked as carried.
+
+    ``names`` are the skills the uninstall was narrowed to, empty for a full
+    one. ``dry_run`` says nothing on disk changed.
+    """
+
+    host: Host
+    mode: Mode
+    root: Path
+    removed: tuple[Path, ...] = field(default_factory=tuple)
+    left: tuple[tuple[Path, str], ...] = field(default_factory=tuple)
+    kept: tuple[Path, ...] = field(default_factory=tuple)
+    carried: tuple[Path, ...] = field(default_factory=tuple)
+    names: tuple[str, ...] = field(default_factory=tuple)
+    dry_run: bool = False
+
+
 # -- locations ---------------------------------------------------------------
 
 
@@ -1023,6 +1048,193 @@ def install(
     if host.after_install is not None and not names:
         host.after_install(report)
     return report
+
+
+# -- removing ----------------------------------------------------------------
+
+
+def _installed_skills(host: Host, mode: Mode, root: Path) -> list[Skill]:
+    """The host's skills with something at their ``mode`` path, in any harness.
+
+    Occupied, not generated: a file the host did not write there still stands
+    for the skill, and counting it keeps what it needs.
+    """
+    return [
+        skill
+        for skill in host.skills
+        if any(
+            occupied(artifact_path(host, skill, mode, root, harness))
+            for harness in host.harnesses_for(skill.kind)
+        )
+    ]
+
+
+def _remaining(
+    host: Host, mode: Mode, root: Path, names: Sequence[str]
+) -> tuple[Artifact, ...]:
+    """What a named uninstall leaves on purpose: the other skills and their needs.
+
+    The skills installed at ``mode`` that ``names`` does not name, with the
+    rules and agents they need. Empty for a full uninstall.
+    """
+    if not names:
+        return ()
+    staying = [
+        skill.name
+        for skill in _installed_skills(host, mode, root)
+        if skill.name not in names
+    ]
+    return host.select(staying) if staying else ()
+
+
+def uninstall(
+    host: Host,
+    root: Path,
+    mode: Mode,
+    *,
+    names: Sequence[str] = (),
+    dry_run: bool = False,
+) -> UninstallReport:
+    """Remove the files ``host`` generated at its ``mode`` location.
+
+    With no names, every artifact's file, and any stamped file at a previous
+    name. With ``names``, those skills and the rules and agents they need,
+    except a rule or agent that a skill still installed at the location needs
+    as well. A name that is not one of the host's skills raises ``ValueError``
+    before anything is removed.
+
+    Only a plain file the host generated is deleted, the test
+    :func:`remove_stale_local` and :func:`remove_previous` apply. Anything else
+    at a path is left and reported. So is a path that reaches, through a link
+    or a volume that ignores case, a file that is staying: another mode's copy,
+    or the file of an artifact this run does not remove. A skill's directory
+    goes with its stub when nothing else is in it.
+
+    A named uninstall at the local location then marks what remains as carried:
+    the skills still installed there and what they need are the ones the
+    repository now carries, so their files get the stamp a named install
+    writes. A file the host did not generate is not marked.
+
+    The declared lines and whatever :attr:`Host.after_install
+    <pkgskills.host.Host.after_install>` set up are not touched.
+
+    ``dry_run`` reports what would happen and changes nothing. Raises
+    ``ValueError`` when ``mode`` is not one the host has a location for at
+    ``root``, as :func:`install` does.
+    """
+    require_mode(host, root, mode)
+    names = tuple(names)
+    selected = host.select(names)
+    remaining = _remaining(host, mode, root, names)
+    going = [art for art in selected if art not in remaining]
+    kept = tuple(
+        path
+        for art in selected
+        if art in remaining
+        for harness in host.harnesses_for(art.kind)
+        if occupied(path := artifact_path(host, art, mode, root, harness))
+    )
+    # Every file that has to survive: the other location's copies, and at this
+    # one the files of every artifact that is not going.
+    staying = [
+        artifact_path(host, art, m, root, harness)
+        for art, harness in host.placements()
+        for m in location_modes(host, root)
+        if m != mode or art not in going
+    ]
+    targets = [
+        path
+        for art in going
+        for harness in host.harnesses_for(art.kind)
+        for path in (
+            artifact_path(host, art, mode, root, harness),
+            *(old for _, old in previous_paths(host, art, mode, root, harness)),
+        )
+    ]
+    current = {
+        artifact_path(host, art, mode, root, harness)
+        for art in going
+        for harness in host.harnesses_for(art.kind)
+    }
+    skill_dirs = {
+        path.parent
+        for art in going
+        if art.kind is Kind.SKILL
+        for harness in host.harnesses_for(art.kind)
+        for path in (
+            artifact_path(host, art, mode, root, harness),
+            *(old for _, old in previous_paths(host, art, mode, root, harness)),
+        )
+    }
+    removed: list[Path] = []
+    left: list[tuple[Path, str]] = []
+    for path in dict.fromkeys(targets):
+        if not occupied(path):
+            continue
+        twin = next((keep for keep in staying if same_file(path, keep)), None)
+        if twin is not None:
+            left.append((path, f"the same file as {twin}, reached through a link"))
+            continue
+        if not is_generated(path, host):
+            # An unstamped file at a previous name was never ours to report.
+            if path in current:
+                left.append((path, classify(path, host, "", mode)[1]))
+            continue
+        removed.append(path)
+        if dry_run:
+            continue
+        path.unlink()
+        if path.parent in skill_dirs:
+            try:
+                path.parent.rmdir()
+            except OSError:
+                pass
+    carried: list[Path] = []
+    if names and mode == "local":
+        for art in remaining:
+            for harness in host.harnesses_for(art.kind):
+                path = artifact_path(host, art, mode, root, harness)
+                if not _is_full(path, host) or any(
+                    same_file(path, artifact_path(host, art, m, root, harness))
+                    for m in location_modes(host, root)
+                    if m != mode
+                ):
+                    continue
+                carried.append(path)
+                if not dry_run:
+                    write_artifact(host, art, mode, root, harness, named=True)
+    return UninstallReport(
+        host,
+        mode,
+        root,
+        tuple(removed),
+        tuple(left),
+        kept,
+        tuple(carried),
+        names,
+        dry_run,
+    )
+
+
+def uncarried_skills(host: Host, root: Path, names: Sequence[str]) -> list[str]:
+    """The skills outside ``names`` that a full local install left at ``root``.
+
+    A repository that names the skills it checks carries those. Another skill's
+    stub that no named install wrote is then one nobody decided to keep, which a
+    named check does not otherwise mention. Empty for a host with no local
+    location at ``root``.
+    """
+    if "local" not in location_modes(host, root):
+        return []
+    return [
+        skill.name
+        for skill in host.skills
+        if skill.name not in names
+        and any(
+            _is_full(artifact_path(host, skill, "local", root, harness), host)
+            for harness in host.harnesses_for(skill.kind)
+        )
+    ]
 
 
 def skill_stub_paths(host: Host, root: Path) -> list[tuple[Skill, Mode, Harness, Path]]:

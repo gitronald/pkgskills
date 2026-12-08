@@ -553,6 +553,19 @@ class Host:
         """The mode-correct ``install --check`` command."""
         return " ".join([self.install_command(mode), "--check", *names])
 
+    def uninstall_command(self, mode: Mode, *, names: Sequence[str] = ()) -> str:
+        """The mode-correct ``uninstall`` command, without the ``--yes`` it needs.
+
+        Printed for a person to read and then run, so the confirmation is left
+        for them to add.
+        """
+        parts = [self.invocation(mode), "uninstall"]
+        if mode == "local":
+            parts.append("--local")
+        elif self.default_mode != "global":
+            parts.append("--global")
+        return " ".join([*parts, *names])
+
     def skill_command(self, mode: Mode, subcommand: str | None = None) -> str:
         """The command that prints a skill body for ``mode``."""
         cmd = f"{self.invocation(mode)} skill"
