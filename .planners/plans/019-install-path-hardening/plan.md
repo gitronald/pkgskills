@@ -1,10 +1,10 @@
 ---
 id: 19
 slug: install-path-hardening
-status: implemented
+status: done
 branch: feature/019-install-path-hardening
 created: 2026-12-07T20:19:26-08:00
-concluded:
+concluded: 2026-12-07T21:12:13-08:00
 pr: https://github.com/gitronald/pkgskills/pull/42
 ---
 
@@ -125,3 +125,19 @@ Log as not real.
   - Also fixed: the check's hints now use the guard's own test, so no `repair:` is printed for an install that would be refused; a `blocked:` line names the forced install beside a foreign file; an appended line takes the ending of the file's last line; the guard reads one file identity per path.
   - Checks at the tip: ruff, format, pyrefly, and the suite (619 passed).
   - Not verified: a volume that ignores case, Windows, and timing on a network mount.
+
+## Retrospective
+
+- All ten findings were real. They came from a reader that could not run the
+  code, and writing a failing test for each first cost little and meant no fix
+  was written on trust
+- One question, whether two paths are one file on disk, settled the three
+  findings that could delete a file. Comparing paths as written was the common
+  cause
+- The first form of the new guard was too broad and broke a working layout,
+  harness directories linked to each other. The fixtures had no such layout, so
+  the suite passed. A review that ran the old and new code side by side found it
+- Validation was the wrong place for the case-insensitive name: a rename by case
+  alone is legitimate where case is kept. The check belongs where the file is
+- A link stands in for a case-insensitive volume in the tests. That exercises
+  the comparison and not the volume, which stays unverified
