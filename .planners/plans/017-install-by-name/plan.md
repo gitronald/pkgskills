@@ -5,7 +5,7 @@ status: active
 branch: feature/017-install-by-name
 created: 2026-12-07T18:17:54-08:00
 concluded:
-pr:
+pr: https://github.com/gitronald/pkgskills/pull/40
 ---
 
 # Install a named subset of a host's skills
@@ -185,3 +185,4 @@ capability by raising its floor on this package and nothing else
   - Worktree: `.worktrees/017-install-by-name`
   - PR: pending
 - **2026-12-07T19:20:57-08:00** — Decision 3 built: remove_stale_local skips a kind the harness shadows, so a global install leaves a local Claude Code skill stub in place and still removes local rules, agents, and Codex skills. Two tests changed to the new line; suite passes (550).
+- **2026-12-07T19:21:05-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/40
