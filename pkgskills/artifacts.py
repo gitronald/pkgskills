@@ -305,6 +305,11 @@ def is_generated(path: Path, host: Host) -> bool:
     return text is not None and is_stamped(text, host)
 
 
+def _is_full(path: Path, host: Host) -> bool:
+    """True for a file ``host`` generated in an install that was not narrowed."""
+    return is_generated(path, host) and not is_carried(path, host)
+
+
 def is_carried(path: Path, host: Host) -> bool:
     """True for a plain file a named install of ``host`` wrote.
 
@@ -977,8 +982,19 @@ def install(
     # Resolved before the first write, since afterwards the fresh files always
     # read as the requested mode.
     previous = installed_mode(host, root)
+    # A named install marks what it writes as carried, except a file a full
+    # install already put there: repairing one stub of a full install by name
+    # must not turn it into a copy a later global install leaves behind.
     written = tuple(
-        write_artifact(host, art, mode, root, harness, named=bool(names))
+        write_artifact(
+            host,
+            art,
+            mode,
+            root,
+            harness,
+            named=bool(names)
+            and not _is_full(artifact_path(host, art, mode, root, harness), host),
+        )
         for art, harness in placements
     )
     removed: tuple[Path, ...] = ()

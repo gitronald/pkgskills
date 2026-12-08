@@ -170,11 +170,17 @@ class Doc:
     ``name`` may contain ``/`` so a host can namespace its docs by the skill
     that owns them (``tidy/fields``). That is a convention for the host to
     keep, not a rule: nothing here splits on the separator.
+
+    ``skill`` names the host's skill whose body sends the reader here. The doc
+    is then printed with the command prefix that skill's own stub uses, which
+    matters only when the host's skills are not all installed in one place.
+    Left unset, the doc prints as the host as a whole resolves.
     """
 
     name: str
     source: str
     render_cli: bool | None = None
+    skill: str | None = None
 
 
 @dataclass(frozen=True)
@@ -433,6 +439,12 @@ class Host:
             if not self.has_source(doc.source):
                 raise ValueError(
                     f"doc {doc.name!r}: no such prompt {doc.source!r} in {self.prompts}"
+                )
+            if doc.skill is not None and doc.skill not in {
+                skill.name for skill in self.skills
+            }:
+                raise ValueError(
+                    f"doc {doc.name!r}: no skill named {doc.skill!r} on this host"
                 )
         needable = [art.name for art in self.artifacts if not isinstance(art, Skill)]
         for skill in self.skills:

@@ -28,9 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `pkgskills-scope: "named"`. Its stub checks and repairs itself by name, a global
   install leaves it in place whatever its kind, and it is not `stale` beside a
   global copy: `--check` notes the pair instead. Files from a full install are
-  unchanged, and neither kind reads `drifted` under the other kind of check.
+  unchanged, and neither kind reads `drifted` under the other kind of check. A
+  named install over a file from a full install leaves it without the key.
   `is_carried` and `doubled_carried` read it, and `render`, `render_stub`,
   `render_copy`, `render_stamp`, and `write_artifact` take `named`.
+- `Doc.skill` names the skill a document belongs to, and `<cli> doc NAME` then
+  prints with that skill's prefix.
 - `installed_mode` and `printing_mode` take the artifact being printed, so
   `<cli> skill NAME` uses the prefix that skill's own stub does when one skill is
   local and another global. `rule` and `agent` do the same.

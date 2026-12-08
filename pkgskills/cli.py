@@ -111,7 +111,12 @@ def _doc_command(app: typer.Typer, host: Host) -> None:
                 f"unknown doc {name!r}; choose from: " + ", ".join(d.name for d in docs)
             )
             raise typer.Exit(1) from None
-        _print_prompt(doc_body(host, declared, _printing_mode(host)))
+        owner = (
+            host.artifact(Kind.SKILL, declared.skill)
+            if declared.skill is not None
+            else None
+        )
+        _print_prompt(doc_body(host, declared, _printing_mode(host, owner)))
 
     app.command("doc")(doc)
 

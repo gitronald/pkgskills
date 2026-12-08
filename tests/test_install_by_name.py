@@ -548,3 +548,38 @@ def test_the_cross_host_check_reads_a_named_global_install_from_any_root(
     assert cli_mod._carried_names(TWO, box.home) == ("audit",)
     monkeypatch.chdir(box.repo)
     assert runner.invoke(cli_mod.pkgskills_app, ["check"]).exit_code == 0
+
+
+def test_a_named_install_leaves_a_full_installs_file_without_the_key(
+    box: Sandbox,
+) -> None:
+    """Repairing one stub of a full install by name does not make it carried."""
+    inst.install(TWO, box.repo, "local")
+    stub = box.repo / ".claude/skills/audit/SKILL.md"
+    stub.write_text(stub.read_text() + "edited\n")
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    assert not inst.is_carried(stub, TWO)
+    assert {row.status for row in inst.check(TWO, box.repo, "local")} == {"ok"}
+    # And a full install over a carried file writes it without the key.
+    stub.unlink()
+    inst.install(TWO, box.repo, "local", names=["audit"])
+    assert inst.is_carried(stub, TWO)
+    inst.install(TWO, box.repo, "local")
+    assert not inst.is_carried(stub, TWO)
+
+
+def test_a_doc_prints_with_the_prefix_of_the_skill_it_names(box: Sandbox) -> None:
+    owned = tuple(
+        dataclasses.replace(doc, skill=doc.name.split("/")[0]) for doc in TWO.docs
+    )
+    host = dataclasses.replace(TWO, docs=owned)
+    inst.install(host, box.repo, "global", names=["audit"])
+    inst.install(host, box.repo, "local", names=["tidy"])
+    # The host as a whole resolves to global; the doc follows its own skill.
+    assert inst.printing_mode(host, box.repo) == "global"
+    owned_doc = runner.invoke(typer_app(host), ["doc", "tidy/fields"])
+    assert "`uv run multihost install --check`" in owned_doc.output
+    unowned = runner.invoke(typer_app(TWO), ["doc", "tidy/fields"])
+    assert "`multihost install --check`" in unowned.output
+    with pytest.raises(ValueError, match="no skill named 'nope'"):
+        dataclasses.replace(TWO, docs=(dataclasses.replace(TWO.docs[0], skill="nope"),))

@@ -242,7 +242,10 @@ A doc is not an artifact. It is never written, stamped, checked, or removed;
 `install`, `install --check`, and `pkgskills check` do not know it exists, and
 the only place it has to ship is the wheel. Names may contain `/` so a host can
 namespace its documents by the skill that owns them; that is a convention, not
-something `pkgskills` interprets. A doc's name and its source are independent,
+something `pkgskills` interprets. To say which skill a document belongs to, pass
+`skill="add"`: the document is then printed with the prefix that skill's own
+stub uses, which matters when a repository carries one skill beside a global
+install of the rest. A doc's name and its source are independent,
 which is what lets the file live inside that skill's own directory —
 `skills/add/references/fields.md` — so the shipped tree matches the spec's
 skill layout while the body still writes `{cli} doc add/fields`. Since nothing else ever reads a doc's `source`, a
@@ -301,8 +304,9 @@ Every file a named install writes says so in its stamp
   it is the full check.
 
 A full install writes no such key, and its local copies are still removed by a
-global install where the harness loads both. A named install over a full local
-one turns those files into carried ones, and a full install turns them back.
+global install where the harness loads both. A named install leaves a file from
+a full install as it is, without the key, so repairing one stub by name does not
+make it a carried one. A full install writes every file without the key.
 When a check with no name finds some skills in the repository and others
 nowhere, it fails as before and prints the named check to run instead.
 
