@@ -286,21 +286,32 @@ and runs no [`after_install` hook](#hooks-for-host-specific-work), and a named
 check skips the lines and the host's own rows. Those set a repository up for the
 host as a whole, which is a full install's job.
 
-A stub a repository carries survives a global install run inside it. Under Claude
-Code the global skill shadows the local one, so the carried stub is inert on a
-machine that has both, and `install` leaves it alone. A local copy of a kind the
-harness loads from both places (a rule, an agent, a Codex skill) is still
-removed, since that one is a live duplicate. So on a machine with a global
-install, a carried Codex stub, or a rule a carried skill needs, reads `stale` and
-is removed by the next global install run there. When a check with no name finds
-some skills in the repository and others nowhere, it fails as before and prints
-the named check to run instead. `pkgskills check` takes no names, so it fails in
-such a repository too.
+Every file a named install writes says so in its stamp
+(`pkgskills-scope: "named"`), and that is what makes it a carried file:
+
+- its stub checks and repairs itself by name, so following the stub in a
+  repository that carries one skill never installs the others;
+- a global install run in that repository leaves it alone, whatever its kind;
+- beside a global copy it is not `stale`. Under Claude Code the global skill
+  shadows a carried stub. A carried Codex stub, rule, or agent loads beside the
+  global one, and `--check` notes the pair;
+- `pkgskills check`, which takes no names, runs there as a check of the skills
+  present somewhere, while some skill is installed nowhere. Like any named check
+  it then leaves out the lines and the host's own rows. With every skill present
+  it is the full check.
+
+A full install writes no such key, and its local copies are still removed by a
+global install where the harness loads both. A named install over a full local
+one turns those files into carried ones, and a full install turns them back.
+When a check with no name finds some skills in the repository and others
+nowhere, it fails as before and prints the named check to run instead.
 
 ## The stamp and the check
 
 Every generated file carries five keys under its frontmatter's `metadata`, and a
-rule or agent whose source has no frontmatter gains a block to hold them:
+rule or agent whose source has no frontmatter gains a block to hold them. A file
+written by an install of [named skills](#one-skill-of-several) carries a sixth,
+`pkgskills-scope: "named"`:
 
 ```yaml
 ---
@@ -341,8 +352,8 @@ every target before writing the first one, so a refused rule never leaves a
 half-installed skill behind. With `--force`, a symlink is replaced by a plain
 file rather than written through. A fresh global install removes the per-repo
 copies the host generated earlier of the kinds a harness loads from both places
-(rules, agents, Codex skills), and leaves a Claude Code skill stub, which the
-global one shadows. A local install never deletes the global copy that serves
+(rules, agents, Codex skills). It leaves a Claude Code skill stub, which the
+global one shadows, and any copy a named install wrote. A local install never deletes the global copy that serves
 other repositories.
 
 `install --check` ends with what to run. `repair:` is the plain `install`

@@ -41,6 +41,7 @@ from pkgskills.stamp import (
     mask_versions,
     stamped_by,
     stamped_mode,
+    stamped_named,
 )
 
 Status = Literal["ok", "drifted", "stale", "missing", "foreign"]
@@ -286,6 +287,17 @@ def is_generated(path: Path, host: Host) -> bool:
     return text is not None and is_stamped(text, host)
 
 
+def is_carried(path: Path, host: Host) -> bool:
+    """True for a plain file a named install of ``host`` wrote.
+
+    Such a file is one a repository carries on purpose, a skill of several or
+    something that skill needs. The stamp says so, which is the only record
+    there is: nothing else remembers how an install was narrowed.
+    """
+    text = read_plain(path)
+    return text is not None and stamped_named(text, host)
+
+
 # -- checking ----------------------------------------------------------------
 
 
@@ -348,9 +360,16 @@ def check_artifact(
     down. The default re-derives it, so a lone call still works.
     """
     path = artifact_path(host, art, mode, root, harness)
-    status, reason = classify(path, host, render(host, art, mode), mode)
-    if status in ("ok", "drifted") and stale_local(
-        host, art, mode, root, harness, installed=installed
+    # A file is judged against the render its own stamp names, so a carried
+    # stub is not drifted under a full check, nor a full one under a named check.
+    carried = is_carried(path, host)
+    status, reason = classify(path, host, render(host, art, mode, named=carried), mode)
+    # A carried copy is kept on purpose, so a global one beside it does not make
+    # it a leftover; :func:`doubled_carried` reports the pair.
+    if (
+        status in ("ok", "drifted")
+        and not carried
+        and stale_local(host, art, mode, root, harness, installed=installed)
     ):
         return Check(
             art,
@@ -540,8 +559,14 @@ def write_lines(host: Host, root: Path, *, force: bool = False) -> list[LineWrit
     return [write_line(line, root, force=force) for line in host.lines]
 
 
-def installed_mode(host: Host, root: Path) -> Mode | None:
+def installed_mode(host: Host, root: Path, art: Artifact | None = None) -> Mode | None:
     """The mode an existing install resolves to, or ``None``.
+
+    With ``art``, the mode that artifact itself is installed in, when it is
+    installed anywhere: a repository may carry one skill locally beside a
+    global install of the rest, and what is printed for that skill has to use
+    the prefix its own stub does. An artifact installed nowhere resolves as the
+    host does.
 
     Modes are tried in the host's declared order, so the host's preference
     decides which of two coexisting installs is the one being used.
@@ -557,19 +582,24 @@ def installed_mode(host: Host, root: Path) -> Mode | None:
     :attr:`~pkgskills.host.Host.default_mode` themselves, while callers asking "has
     this repo been pinned to global?" need the difference.
     """
-    artifacts = host.skills or host.artifacts
-    for mode in location_modes(host, root):
-        for harness in host.harnesses:
-            for art in artifacts:
-                if harness.supports(art.kind) and occupied(
-                    artifact_path(host, art, mode, root, harness)
-                ):
-                    return mode
+    groups: list[Sequence[Artifact]] = [host.skills or host.artifacts]
+    if art is not None:
+        groups.insert(0, (art,))
+    for artifacts in groups:
+        for mode in location_modes(host, root):
+            for harness in host.harnesses:
+                for found in artifacts:
+                    if harness.supports(found.kind) and occupied(
+                        artifact_path(host, found, mode, root, harness)
+                    ):
+                        return mode
     return None
 
 
-def printing_mode(host: Host, root: Path) -> Mode:
+def printing_mode(host: Host, root: Path, art: Artifact | None = None) -> Mode:
     """The mode a *printed* body should render ``{cli}`` for.
+
+    ``art`` is the artifact being printed, as for :func:`installed_mode`.
 
     :func:`installed_mode` when anything is installed, the first mode with a
     location at ``root`` when nothing is, which is the host's
@@ -578,7 +608,7 @@ def printing_mode(host: Host, root: Path) -> Mode:
     keeps a print command of its own has to make it the same way ``skill`` and
     ``doc`` do or the commands it prints will not run.
     """
-    return installed_mode(host, root) or location_modes(host, root)[0]
+    return installed_mode(host, root, art) or location_modes(host, root)[0]
 
 
 def stale_local(
@@ -650,6 +680,28 @@ def shadowed_skills(host: Host, root: Path, *, names: Sequence[str] = ()) -> lis
     return out
 
 
+def doubled_carried(host: Host, root: Path, *, names: Sequence[str] = ()) -> list[Path]:
+    """Carried local copies that a global copy loads beside.
+
+    Only kinds the harness loads from both bases: both copies are then in
+    context at once. The local one was written by a named install, so it stays
+    and is not ``stale``, and this is how a check says the pair exists. Empty at
+    ``$HOME``, where the two paths are one file.
+    """
+    if not host.supports_mode("global") or root_is_home(root):
+        return []
+    out: list[Path] = []
+    for art, harness in host.placements(names):
+        if not harness.both_load(art.kind):
+            continue
+        local = artifact_path(host, art, "local", root, harness)
+        if is_carried(local, host) and occupied(
+            artifact_path(host, art, "global", root, harness)
+        ):
+            out.append(local)
+    return out
+
+
 # -- writing -----------------------------------------------------------------
 
 
@@ -669,19 +721,26 @@ def guard(
 
 
 def write_artifact(
-    host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
+    host: Host,
+    art: Artifact,
+    mode: Mode,
+    root: Path,
+    harness: Harness,
+    *,
+    named: bool = False,
 ) -> Path:
     """Write ``art``'s render for ``mode``, creating parents as needed.
 
     A symlink at the target, dangling or not, is replaced with a plain file
     rather than written through, so a write can never reach outside the tree
-    it was aimed at.
+    it was aimed at. ``named`` writes the render of an install narrowed to named
+    skills, whose stamp records it.
     """
     path = artifact_path(host, art, mode, root, harness)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         path.unlink()
-    path.write_text(render(host, art, mode), encoding="utf-8")
+    path.write_text(render(host, art, mode, named=named), encoding="utf-8")
     return path
 
 
@@ -698,7 +757,8 @@ def remove_stale_local(
     Only a kind the harness loads from both bases is removed, the same line
     :func:`stale_local` draws, so removal agrees with the check. A local copy
     the global one shadows is inert, and may be a stub the repository carries
-    on purpose for clones with no global install, so it stays.
+    on purpose for clones with no global install, so it stays. So does a copy
+    of any kind whose stamp says a named install wrote it (:func:`is_carried`).
     """
     if root_is_home(root):
         return []
@@ -707,7 +767,8 @@ def remove_stale_local(
         if not harness.both_load(art.kind):
             continue
         local = artifact_path(host, art, "local", root, harness)
-        if is_generated(local, host):
+        # A copy a named install wrote is one the repository carries.
+        if is_generated(local, host) and not is_carried(local, host):
             local.unlink()
             removed.append(local)
     return removed
@@ -781,7 +842,8 @@ def install(
     # read as the requested mode.
     previous = installed_mode(host, root)
     written = tuple(
-        write_artifact(host, art, mode, root, harness) for art, harness in placements
+        write_artifact(host, art, mode, root, harness, named=bool(names))
+        for art, harness in placements
     )
     removed: tuple[Path, ...] = ()
     shadowed: tuple[Path, ...] = ()

@@ -2,7 +2,8 @@
 
 The stamp is five keys in the file's frontmatter ``metadata``: the host and its
 release, the ``pkgskills`` release that rendered it, the install mode, and a note
-that ``install`` overwrites edits. A rule or agent whose source has no frontmatter
+that ``install`` overwrites edits. A sixth, ``pkgskills-scope``, is written only
+by an install narrowed to named skills. A rule or agent whose source has no frontmatter
 gains a block to hold them. They are structured, so a reader and a tool can each
 take one fact without parsing prose. The harness strips frontmatter before a rule
 reaches the model, and takes a skill's into its own index, so the stamp costs no
@@ -49,6 +50,13 @@ MODE_KEY = f"{RESERVED_PREFIX}mode"
 NOTE_KEY = f"{RESERVED_PREFIX}note"
 STAMP_KEYS = (HOST_KEY, HOST_VERSION_KEY, VERSION_KEY, MODE_KEY, NOTE_KEY)
 
+#: Written only by an install narrowed to named skills, so a full install's
+#: files stay as they were before the key existed. It tells a later run that the
+#: file is one a repository carries on purpose: the stub checks itself by name,
+#: and a global install leaves the copy where it is.
+SCOPE_KEY = f"{RESERVED_PREFIX}scope"
+NAMED = "named"
+
 #: A rule or agent has no body text saying this, and a bare ``install`` replaces
 #: an edited file, so the warning travels with the stamp. Nothing reads it back.
 NOTE = "generated; install overwrites edits"
@@ -68,18 +76,21 @@ def pkgskills_version() -> str:
         return "0.0.0"
 
 
-def render_stamp(host: Host, mode: Mode) -> str:
+def render_stamp(host: Host, mode: Mode, *, named: bool = False) -> str:
     """The stamp for ``host`` in ``mode``: its YAML lines, unindented.
 
     Values are quoted, since an unquoted ``0.7`` would read back as a float.
+    ``named`` adds the key an install narrowed to named skills writes.
     """
-    fields = (
+    fields = [
         (HOST_KEY, host.dist),
         (HOST_VERSION_KEY, host.resolved_version()),
         (VERSION_KEY, pkgskills_version()),
         (MODE_KEY, mode),
         (NOTE_KEY, NOTE),
-    )
+    ]
+    if named:
+        fields.append((SCOPE_KEY, NAMED))
     return "\n".join(f"{key}: {json.dumps(value)}" for key, value in fields)
 
 
@@ -248,6 +259,14 @@ def stamped_by(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def stamped_named(text: str, host: Host) -> bool:
+    """True when ``text``'s stamp for ``host`` says a named install wrote it."""
+    return (
+        _current_mode(text, host) is not None
+        and _recorded(text).get(SCOPE_KEY) == NAMED
+    )
+
+
 def stamped_mode(text: str, host: Host) -> Mode | None:
     """The mode recorded in ``text``'s stamp, or ``None`` when unstamped."""
     mode = _current_mode(text, host)
@@ -375,7 +394,7 @@ def stamp_fits(inner: str) -> bool:
     fails in the host's own suite rather than at a consumer's ``install``. The
     answer does not depend on the stamp's values, which are always quoted.
     """
-    probe = "\n".join(f'{key}: "0"' for key in STAMP_KEYS)
+    probe = "\n".join(f'{key}: "0"' for key in (*STAMP_KEYS, SCOPE_KEY))
     try:
         _require_intact(inner, _splice(inner, probe), probe)
     except ValueError:

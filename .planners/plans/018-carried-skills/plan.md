@@ -1,11 +1,11 @@
 ---
 id: 18
 slug: carried-skills
-status: active
+status: done
 branch: feature/018-carried-skills
 created: 2026-12-07T20:19:26-08:00
-concluded:
-pr:
+concluded: 2026-12-07T21:01:29-08:00
+pr: https://github.com/gitronald/pkgskills/pull/41
 ---
 
 # Make a carried skill check and survive on its own
@@ -149,3 +149,40 @@ none are settled here so the work can start. Each is open to change at review:
   - Base: `dev` at `854beae`
   - Worktree: `.worktrees/018-carried-skills`
   - PR: pending
+- **2026-12-07T20:55:50-08:00** — Decisions 1 to 4 and 6 implemented, with tests for findings 1 to 4.
+  - A named install writes a sixth stamp key, `pkgskills-scope: "named"`, on every file it writes. A stub carrying it renders its check and its repair with its own name. A full install's files are unchanged.
+  - `check_artifact` renders the expected text the way the file's own stamp says, so neither kind of install reads drifted under the other kind of check.
+  - `remove_stale_local` leaves a copy with that key, and such a copy is not `stale`. `doubled_carried` lists the ones a global copy loads beside, and the check prints a note for each.
+  - `installed_mode` and `printing_mode` take the artifact being printed. `skill`, `rule`, and `agent` pass it. `doc` does not: a doc belongs to no one skill, so it still resolves as the host does.
+  - `pkgskills check` judges the skills present at some location when the repository holds a carried copy.
+  - A consequence worth knowing: a named install over a full local install turns that stub into a carried one, and a full install turns it back.
+- **2026-12-07T20:55:56-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/41
+- **2026-12-07T20:56:33-08:00** — Docs and changelog, and one real host run against the branch.
+  - A host with four skills was run against this build in a throwaway repository and home: a named local install, the check line its stub prints (exit 0), a global install run in that repository (nothing removed), then the named and the bare check (both `ok`, with the shadow note and the loads-beside note).
+  - Not shown by that host: the per-skill printing prefix, since its bodies print the same command in either mode. The fixture tests cover it.
+  - Not verified: whether a carried stub runs in a fresh clone on a machine where the host is neither a dependency nor installed as a tool. The stub calls the host through the local prefix, which needs one of the two.
+  - Decision 7 (dropping skills) is not done here, as settled.
+- **2026-12-07T20:56:45-08:00** — Implemented: 3 commits ahead of `dev`.
+- **2026-12-07T21:01:30-08:00** — Close gate: a full review of the branch's diff by a second reader, posted to the PR.
+  - Review follow-up: three findings, all in the cross-host check. Two fixed with tests: it narrowed whenever a carried file existed, which hid a missing rule or line once every skill was installed, and it read carried files at the local path only, so a named global install failed everywhere but the home directory. It now narrows only while some skill is installed nowhere, and reads every location.
+  - Conscious no-op: a named check's repair names the skill, and a named install marks what it writes as carried, so repairing a full-install stub that way makes it a carried one until the next full install.
+  - Checked and clean: full-install renders are byte-identical to the base for every fixture artifact and mode; the scope key is read only from a whole current stamp for the same host.
+  - Checks at the tip: ruff, format, pyrefly, and the suite (592 passed).
+
+## Retrospective
+
+- One stamp key answered three of the plan's decisions. The stub's self-check,
+  what a global install removes, and what counts as stale all needed the same
+  fact, that a file was written by a named install, and nothing else recorded it
+- Writing the key only for a named install kept every existing install
+  byte-identical, which was checked by rendering every fixture artifact on both
+  branches. A key on every file would have cost each host a round of drift
+- The cross-host check was the weak part. Its first form narrowed on the mere
+  presence of a carried file and hid missing rules and lines. The review caught
+  it, and the rule that survived is narrower: only while a skill is absent
+  everywhere
+- Left open: a named install over a full one converts the files it rewrites, a
+  doc prints with the host's prefix and not a skill's, dropping skills has no
+  command, and a carried stub is untested on a machine without the host
+- Running a real host before closing, which plan 017 skipped, took one command
+  and would have shown that plan's stub problem on the day
