@@ -275,8 +275,10 @@ A skill that does not work without one of the host's rules or agents says so,
 and a named install or check then covers those too:
 
 ```python
-(Skill(name="setup", sources=("setup/SKILL.md",), needs=("yourtool",)),)
-(Rule(name="yourtool", source="rules/yourtool.md"),)
+artifacts = (
+    Skill(name="setup", sources=("setup/SKILL.md",), needs=("yourtool",)),
+    Rule(name="yourtool", source="rules/yourtool.md"),
+)
 ```
 
 A named install writes no [declared lines](#one-line-in-a-file-the-host-does-not-own)
