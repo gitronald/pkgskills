@@ -1,10 +1,10 @@
 ---
 id: 18
 slug: carried-skills
-status: implemented
+status: done
 branch: feature/018-carried-skills
 created: 2026-12-07T20:19:26-08:00
-concluded:
+concluded: 2026-12-07T21:01:29-08:00
 pr: https://github.com/gitronald/pkgskills/pull/41
 ---
 
@@ -168,3 +168,21 @@ none are settled here so the work can start. Each is open to change at review:
   - Conscious no-op: a named check's repair names the skill, and a named install marks what it writes as carried, so repairing a full-install stub that way makes it a carried one until the next full install.
   - Checked and clean: full-install renders are byte-identical to the base for every fixture artifact and mode; the scope key is read only from a whole current stamp for the same host.
   - Checks at the tip: ruff, format, pyrefly, and the suite (592 passed).
+
+## Retrospective
+
+- One stamp key answered three of the plan's decisions. The stub's self-check,
+  what a global install removes, and what counts as stale all needed the same
+  fact, that a file was written by a named install, and nothing else recorded it
+- Writing the key only for a named install kept every existing install
+  byte-identical, which was checked by rendering every fixture artifact on both
+  branches. A key on every file would have cost each host a round of drift
+- The cross-host check was the weak part. Its first form narrowed on the mere
+  presence of a carried file and hid missing rules and lines. The review caught
+  it, and the rule that survived is narrower: only while a skill is absent
+  everywhere
+- Left open: a named install over a full one converts the files it rewrites, a
+  doc prints with the host's prefix and not a skill's, dropping skills has no
+  command, and a carried stub is untested on a machine without the host
+- Running a real host before closing, which plan 017 skipped, took one command
+  and would have shown that plan's stub problem on the day
