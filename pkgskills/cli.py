@@ -275,32 +275,40 @@ def _named_check_note(host: Host, rows: list[install_mod.Check]) -> str | None:
 
 
 def _carried_names(host: Host, root: Path) -> tuple[str, ...]:
-    """The skills to judge at a repository that carries some of ``host``'s.
+    """The skills to judge where a named install left some of ``host``'s out.
 
-    This command takes no names, so it reads the narrowing from the files: where
-    the repository holds a copy a named install wrote, the skills present at
-    some location are the ones judged, and the ones left out on purpose are not
-    called missing. Empty, meaning everything, for any other repository,
-    including one whose only carried copy was deleted.
+    This command takes no names, so it reads the narrowing from the files. Where
+    some location holds a copy a named install wrote, and some skill is at no
+    location at all, the skills present are the ones judged, and the ones left
+    out on purpose are not called missing.
+
+    Empty, meaning everything, in every other case: no carried copy (which
+    includes a repository whose only one was deleted), or every skill present
+    somewhere. A narrowed check leaves out the lines, the host's own rows, and
+    the rules no judged skill needs, so it is used only where a full one cannot
+    pass.
     """
+    modes = install_mod.location_modes(host, root)
+
+    def paths(art: Artifact) -> list[Path]:
+        return [
+            install_mod.artifact_path(host, art, mode, root, harness)
+            for mode in modes
+            for harness in host.harnesses_for(art.kind)
+        ]
+
     if not any(
-        install_mod.is_carried(
-            install_mod.artifact_path(host, art, "local", root, harness), host
-        )
-        for art, harness in host.placements()
+        install_mod.is_carried(path, host)
+        for art in host.artifacts
+        for path in paths(art)
     ):
         return ()
-    return tuple(
+    present = tuple(
         skill.name
         for skill in host.skills
-        if any(
-            install_mod.occupied(
-                install_mod.artifact_path(host, skill, mode, root, harness)
-            )
-            for mode in install_mod.location_modes(host, root)
-            for harness in host.harnesses_for(skill.kind)
-        )
+        if any(install_mod.occupied(path) for path in paths(skill))
     )
+    return () if len(present) == len(host.skills) else present
 
 
 def run_check(

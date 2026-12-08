@@ -295,8 +295,10 @@ Every file a named install writes says so in its stamp
 - beside a global copy it is not `stale`. Under Claude Code the global skill
   shadows a carried stub. A carried Codex stub, rule, or agent loads beside the
   global one, and `--check` notes the pair;
-- `pkgskills check`, which takes no names, judges in that repository the skills
-  present somewhere and does not call the rest missing.
+- `pkgskills check`, which takes no names, runs there as a check of the skills
+  present somewhere, while some skill is installed nowhere. Like any named check
+  it then leaves out the lines and the host's own rows. With every skill present
+  it is the full check.
 
 A full install writes no such key, and its local copies are still removed by a
 global install where the harness loads both. A named install over a full local

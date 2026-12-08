@@ -34,8 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `installed_mode` and `printing_mode` take the artifact being printed, so
   `<cli> skill NAME` uses the prefix that skill's own stub does when one skill is
   local and another global. `rule` and `agent` do the same.
-- `pkgskills check` judges, in a repository that carries a named install's files,
-  the skills present at some location, and not the ones left out.
+- `pkgskills check` runs as a named check of the skills present at some location
+  where a named install's files exist and some skill is installed nowhere. With
+  every skill present, or no such file, it is the full check.
 - `Host` refuses a `Skill.needs` entry that is not one of its rules or agents, or
   that names more than one.
 

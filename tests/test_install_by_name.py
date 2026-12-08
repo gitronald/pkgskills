@@ -520,3 +520,31 @@ def test_a_check_notes_a_carried_copy_a_global_one_loads_beside(
         ".agents/skills/audit/SKILL.md"
     ) in result.output
     assert "stale" not in result.output
+
+
+def test_the_cross_host_check_is_full_once_every_skill_is_present(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A carried file must not hide a missing rule, agent, or line."""
+    host = dataclasses.replace(EXAMPLE, lines=(ATTR,))
+    monkeypatch.setattr(cli_mod, "discover", lambda: [host])
+    monkeypatch.chdir(box.repo)
+    inst.install(host, box.repo, "local")
+    inst.install(host, box.repo, "local", names=["example"])
+    assert cli_mod._carried_names(host, box.repo) == ()
+    assert runner.invoke(cli_mod.pkgskills_app, ["check"]).exit_code == 0
+    _local(host, box, Kind.RULE, "examplehost").unlink()
+    result = runner.invoke(cli_mod.pkgskills_app, ["check"])
+    assert result.exit_code == 1
+    assert "rules/examplehost.md" in result.output
+
+
+def test_the_cross_host_check_reads_a_named_global_install_from_any_root(
+    box: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_mod, "discover", lambda: [TWO])
+    inst.install(TWO, box.repo, "global", names=["audit"])
+    assert cli_mod._carried_names(TWO, box.repo) == ("audit",)
+    assert cli_mod._carried_names(TWO, box.home) == ("audit",)
+    monkeypatch.chdir(box.repo)
+    assert runner.invoke(cli_mod.pkgskills_app, ["check"]).exit_code == 0
