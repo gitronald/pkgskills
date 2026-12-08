@@ -207,3 +207,7 @@ capability by raising its floor on this package and nothing else
   - 24 tests in tests/test_install_by_name.py; suite 574 passed, coverage 99%; ruff and pyrefly clean
   - README section "One skill of several" and the changelog under Unreleased
 - **2026-12-07T19:27:53-08:00** — Implemented: 4 commits ahead of `dev`.
+- **2026-12-07T19:32:19-08:00** — Close gate: minimal review, at the owner's request. A general review of dev follows the merge and takes the place of the full gate here.
+  - Checks on the branch tip: ruff check, ruff format --check, pyrefly, and the suite (574 passed, coverage 99.09%).
+  - Diff skim against the base: no debug lines, no machine paths, no stray plan edits.
+  - Still open for that review: whether a named install should skip the declared lines and after_install, and a named check the lines and extra_checks. No host has run against this build; only the fixture hosts have.
