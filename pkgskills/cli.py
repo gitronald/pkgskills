@@ -480,14 +480,15 @@ def run_install(
     try:
         report = install_mod.install(host, root, mode, force=force, names=names)
     except install_mod.ForeignArtifactError as exc:
+        where = _relative(exc.path, root)
         if exc.forceable:
             _err(
-                f"refusing to overwrite {exc.path}: {exc.reason}. "
+                f"refusing to overwrite {where}: {exc.reason}. "
                 "Re-run with --force to replace it."
             )
         else:
             _err(
-                f"cannot write {exc.path}: {exc.reason}. --force does not "
+                f"cannot write {where}: {exc.reason}. --force does not "
                 "change that; remove it, then install again."
             )
         raise typer.Exit(1) from None

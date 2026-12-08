@@ -823,6 +823,22 @@ def _file_id(path: Path) -> tuple[int, int] | None:
     return found.st_dev, found.st_ino
 
 
+def _reaches_reason(twin: Path, root: Path) -> str:
+    """Why a path is not written or removed: it is ``twin``, another file's path.
+
+    ``twin`` is named from ``root`` when it is inside it, as a repository's own
+    paths are printed, and in full when it is not: the global copy.
+    """
+    try:
+        shown = twin.relative_to(root)
+    except ValueError:
+        shown = twin
+    return (
+        f"the same file as {shown}, reached through a link or a name that "
+        "differs only by case"
+    )
+
+
 def blocked_reason(
     host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
 ) -> str | None:
@@ -850,7 +866,7 @@ def blocked_reason(
             continue
         twin = artifact_path(host, other, mode, root, other_harness)
         if _file_id(twin) == here:
-            return f"the same file as {twin}, reached through a link"
+            return _reaches_reason(twin, root)
     return None
 
 
@@ -1094,22 +1110,6 @@ def _remaining(
         if skill.name not in names
     ]
     return host.select(staying) if staying else ()
-
-
-def _reaches_reason(twin: Path, root: Path) -> str:
-    """Why a path is left: it is ``twin``, a file that is staying.
-
-    ``twin`` is named from ``root`` when it is inside it, as a repository's own
-    paths are printed, and in full when it is not: the global copy.
-    """
-    try:
-        shown = twin.relative_to(root)
-    except ValueError:
-        shown = twin
-    return (
-        f"the same file as {shown}, reached through a link or a name that "
-        "differs only by case"
-    )
 
 
 def uninstall(

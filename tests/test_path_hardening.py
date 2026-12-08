@@ -286,13 +286,20 @@ def test_a_check_does_not_print_a_repair_the_install_would_refuse(
     (box.repo / ".claude/skills/audit").symlink_to(box.repo / ".claude/skills/tidy")
     result = runner.invoke(app, ["install", "audit", "--local", "--check"])
     assert result.exit_code == 1
-    assert "blocked: .claude/skills/audit/SKILL.md is the same file as" in (
-        result.output
-    )
+    assert (
+        "blocked: .claude/skills/audit/SKILL.md is the same file as "
+        ".claude/skills/tidy/SKILL.md, reached through a link"
+    ) in result.output
     assert "remove the link, then run `uv run multihost install audit --local`" in (
         result.output
     )
     assert "repair:" not in result.output
+    refused = runner.invoke(app, ["install", "audit", "--local"])
+    assert refused.exit_code == 1
+    assert (
+        "cannot write .claude/skills/audit/SKILL.md: the same file as "
+        ".claude/skills/tidy/SKILL.md, reached through a link"
+    ) in refused.output
 
 
 def test_a_blocked_line_names_the_forced_install_beside_a_foreign_file(
