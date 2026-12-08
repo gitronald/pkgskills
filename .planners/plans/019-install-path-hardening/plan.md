@@ -97,3 +97,11 @@ Log as not real.
   cases are pinned by tests and must still pass unchanged
 - **Findings read and not run may be wrong.** Step 1 exists so that no fix is
   written for a failure nobody has seen
+
+## Log
+
+- **2026-12-07T20:27:48-08:00** — Finding 1 is reproduced, for rules, with a real host against the build at 6fab20e.
+  - Setup: a scratch home whose `.claude/rules` is a link to a directory elsewhere, and a scratch repository whose `.claude/rules` is a link to the home's. Then `planners install --global` run inside that repository.
+  - Result: it prints `wrote` for both rules, then `removed stale local .claude/rules/planners.md` and `planners-core.md`, exits 0, and the directory both links reach is empty. The global rules it had just written are gone.
+  - The same layout without the repository link (the home's `skills` and `rules` linked into a dotfiles repository, installs run from that repository's root and from another repository) installs and checks `ok`, and deletes nothing.
+  - Not run: the skill-directory variant of the alias, and the other nine findings.
