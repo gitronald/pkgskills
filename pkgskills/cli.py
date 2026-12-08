@@ -203,8 +203,11 @@ def _repair_hints(
         rows_here = [row for row in pending if row.mode == m]
         foreign = [row.path for row in rows_here if row.status == "foreign"]
         missing = m == line_mode and any(f.status == "missing" for f in fixable)
+        # Only the names with a row to repair in this mode: a skill that is
+        # healthy where it sits must not be installed a second time elsewhere.
+        here = _names_behind(host, names, rows_here)
         if not foreign and (rows_here or missing):
-            hints.append(f"repair: {host.install_command(m, names=names)}")
+            hints.append(f"repair: {host.install_command(m, names=here)}")
         if foreign or (m == line_mode and drifted):
             reach: list[str] = []
             if foreign:
@@ -216,37 +219,58 @@ def _repair_hints(
                 )
                 reach.append(f"rewrites a line in {named}")
             hints.append(
-                f"overwrite: {host.install_command(m, force=True, names=names)}"
+                f"overwrite: {host.install_command(m, force=True, names=here)}"
                 f"  ({'; '.join(reach)})"
             )
     return hints
 
 
-def _named_check_note(
-    host: Host, mode: Mode | None, rows: list[install_mod.Check]
-) -> str | None:
-    """The note for a full check that found some skills and not others.
+def _names_behind(
+    host: Host, names: Sequence[str], rows: list[install_mod.Check]
+) -> tuple[str, ...]:
+    """The ``names`` whose selection holds one of ``rows``, in the order given."""
+    touched = {(row.artifact.kind, row.artifact.name) for row in rows}
+    return tuple(
+        name
+        for name in names
+        if any((art.kind, art.name) in touched for art in host.select((name,)))
+    )
+
+
+def _named_check_note(host: Host, rows: list[install_mod.Check]) -> str | None:
+    """The note for a full check that found some skills in the repository only.
 
     A repository may carry one skill of several on purpose, and a check with no
     name cannot tell that from a skill that went missing. So the check still
-    fails, and this names the command that judges only the skills found.
+    fails, and this names the command that judges only the skills carried.
+
+    Only a skill at its local path counts as carried. A global install that
+    lacks a skill is out of date, which the repair line answers, and a file
+    left at a previous name says nothing about the current one.
     """
-    found: dict[str, Mode] = {}
-    absent: set[str] = set()
+    carried: list[str] = []
+    known: list[str] = []
     for row in rows:
         if row.artifact.kind is not Kind.SKILL:
             continue
-        if row.status == "missing":
-            absent.add(row.artifact.name)
-        else:
-            found.setdefault(row.artifact.name, row.mode)
-    absent -= found.keys()
-    if not found or not absent:
+        name = row.artifact.name
+        if name not in known:
+            known.append(name)
+        if row.mode == "local" and row.status not in ("missing", "stale"):
+            if name not in carried:
+                carried.append(name)
+    present = {
+        row.artifact.name
+        for row in rows
+        if row.artifact.kind is Kind.SKILL and row.status not in ("missing", "stale")
+    }
+    absent = [name for name in known if name not in present]
+    if not carried or not absent:
         return None
-    command = host.check_command(mode or next(iter(found.values())), names=tuple(found))
+    command = host.check_command("local", names=carried)
     return (
-        f"note: {len(absent)} of {len(found) + len(absent)} skills are not "
-        f"installed; to check only the ones that are: `{command}`"
+        f"note: {len(absent)} of {len(known)} skills are not installed; to check "
+        f"only the ones this repository carries: `{command}`"
     )
 
 
@@ -320,7 +344,7 @@ def run_check(
     bad_lines = [found for found in lines if not found.ok]
     for hint in _repair_hints(host, root, mode, bad, bad_lines, names):
         _err(hint)
-    note = None if names else _named_check_note(host, mode, rows)
+    note = None if names else _named_check_note(host, rows)
     if note:
         _err(note)
     return not bad and not bad_lines and not any(extra.gates for extra in extras)
@@ -375,7 +399,9 @@ def run_install(
     for path in report.shadowed:
         _err(
             f"note: a global copy shadows the per-repo stub at "
-            f"{_relative(path, root)}; remove it or drop --local"
+            f"{_relative(path, root)}; the global one is what loads here. "
+            "Keep the stub if the repository carries it for clones with no "
+            "global install; remove it otherwise"
         )
 
 
@@ -413,7 +439,7 @@ def _install_command(app: typer.Typer, host: Host) -> None:
     def install(
         names: list[str] | None = typer.Argument(
             None,
-            metavar="[SKILL]...",
+            metavar="SKILL",
             help="Skills to install or check, with the rules and agents they "
             "need. Default: everything this host ships.",
         ),
@@ -433,7 +459,8 @@ def _install_command(app: typer.Typer, host: Host) -> None:
         # since the harness loads from both. With one mode, or with a flag, there
         # is one location to judge, and it has to be one that exists at this root.
         scoped = local is not None or one_mode
-        chosen = tuple(names or ())
+        # A name given twice is one name: the commands printed back carry each once.
+        chosen = tuple(dict.fromkeys(names or ()))
         try:
             # An unknown name is refused here, before anything is written.
             host.select(chosen)

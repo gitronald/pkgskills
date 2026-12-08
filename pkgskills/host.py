@@ -431,13 +431,19 @@ class Host:
                 raise ValueError(
                     f"doc {doc.name!r}: no such prompt {doc.source!r} in {self.prompts}"
                 )
-        needable = {art.name for art in self.artifacts if not isinstance(art, Skill)}
+        needable = [art.name for art in self.artifacts if not isinstance(art, Skill)]
         for skill in self.skills:
             for need in skill.needs:
                 if need not in needable:
                     raise ValueError(
                         f"skill {skill.name!r} needs {need!r}, which is not a "
                         "rule or agent this host declares"
+                    )
+                # A need is a bare name, so it cannot say which of two it means.
+                if needable.count(need) > 1:
+                    raise ValueError(
+                        f"skill {skill.name!r} needs {need!r}, which names more "
+                        "than one rule or agent of this host"
                     )
         for level in self.permissions:
             if level not in LEVELS:

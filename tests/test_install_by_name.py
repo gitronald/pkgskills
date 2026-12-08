@@ -261,7 +261,42 @@ def test_the_command_installs_and_checks_by_name(box: Sandbox) -> None:
     assert runner.invoke(app, ["install", "audit", "--local", "--check"]).exit_code == 0
     both = runner.invoke(app, ["install", "--local", "--check", "audit", "tidy"])
     assert both.exit_code == 1
-    assert "repair: uv run multihost install --local audit tidy" in both.output
+    # The repair names only the skill with something to repair.
+    assert "repair: uv run multihost install --local tidy\n" in both.output
+
+
+def test_a_name_given_twice_is_one_name(box: Sandbox) -> None:
+    result = runner.invoke(
+        typer_app(TWO), ["install", "--local", "--check", "audit", "audit"]
+    )
+    assert result.exit_code == 1
+    assert "repair: uv run multihost install --local audit\n" in result.output
+
+
+def test_a_repair_names_only_the_skills_failing_in_its_mode(box: Sandbox) -> None:
+    """A skill healthy where it sits is not sent to the other location."""
+    app = typer_app(TWO)
+    runner.invoke(app, ["install", "--local", "tidy"])
+    runner.invoke(app, ["install", "--global", "audit"])
+    stub = inst.artifact_path(
+        TWO, TWO.artifact(Kind.SKILL, "audit"), "global", box.repo, CLAUDE_CODE
+    )
+    stub.write_text(stub.read_text() + "edited\n")
+    result = runner.invoke(app, ["install", "--check", "tidy", "audit"])
+    assert result.exit_code == 1
+    assert "repair: multihost install audit\n" in result.output
+    assert "install --local" not in result.output
+
+
+def test_a_local_install_under_a_global_one_does_not_say_to_remove_the_stub(
+    box: Sandbox,
+) -> None:
+    app = typer_app(TWO)
+    runner.invoke(app, ["install", "--global"])
+    result = runner.invoke(app, ["install", "--local", "audit"])
+    assert result.exit_code == 0, result.output
+    assert "a global copy shadows the per-repo stub" in result.output
+    assert "Keep the stub if the repository carries it" in result.output
 
 
 def test_the_command_with_no_name_installs_everything(box: Sandbox) -> None:
@@ -290,8 +325,8 @@ def test_a_full_check_points_at_the_named_one_when_skills_are_partly_there(
     result = runner.invoke(app, ["install", "--check"])
     assert result.exit_code == 1
     assert (
-        "note: 1 of 2 skills are not installed; to check only the ones that "
-        "are: `uv run multihost install --local --check audit`"
+        "note: 1 of 2 skills are not installed; to check only the ones this "
+        "repository carries: `uv run multihost install --local --check audit`"
     ) in result.output
     # A named check has no such note, and neither does a check with nothing
     # installed or with everything installed.
@@ -320,3 +355,34 @@ def test_a_named_check_skips_lines_and_the_hosts_own_rows(box: Sandbox) -> None:
     full = runner.invoke(app, ["install", "--local", "--check"])
     assert full.exit_code == 1
     assert ".gitattributes" in full.output and "hook wiring" in full.output
+
+
+def test_a_global_install_missing_a_skill_gets_a_repair_and_no_note(
+    box: Sandbox,
+) -> None:
+    """Nothing is carried there: the install is out of date, not narrowed."""
+    app = typer_app(TWO)
+    runner.invoke(app, ["install", "--global", "audit"])
+    result = runner.invoke(app, ["install", "--check"])
+    assert result.exit_code == 1
+    assert "repair: multihost install\n" in result.output
+    assert "to check only" not in result.output
+
+
+def test_a_need_that_names_two_artifacts_is_refused() -> None:
+    skill, rule, agent = EXAMPLE.artifacts
+    assert isinstance(skill, Skill)
+    twin = dataclasses.replace(rule, name=agent.name)
+    needing = dataclasses.replace(skill, needs=(agent.name,))
+    with pytest.raises(ValueError, match="names more than one rule or agent"):
+        dataclasses.replace(EXAMPLE, artifacts=(needing, twin, agent))
+
+
+def test_the_printed_mode_follows_a_carried_stub_until_a_global_install(
+    box: Sandbox,
+) -> None:
+    """A clone with only the carried stub prints the commands that stub uses."""
+    inst.install(TWO, box.repo, "local", names=("audit",))
+    assert inst.installed_mode(TWO, box.repo) == "local"
+    inst.install(TWO, box.repo, "global")
+    assert inst.installed_mode(TWO, box.repo) == "global"

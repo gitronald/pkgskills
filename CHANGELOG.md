@@ -18,16 +18,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `Skill.needs` names the rules and agents a skill does not work without. A named
   install or check covers them too. `Host.select(names)` returns the selection.
 - `InstallReport.names`: the skills an install was narrowed to.
-- A check with no name that finds some skills and not others prints the named
-  check to run instead. It still fails.
+- A check with no name that finds some skills in the repository and others
+  nowhere prints the named check to run instead. It still fails.
+- A named install writes no declared lines and does not call `after_install`, and
+  a named check skips the lines and the host's `extra_checks`. Those set a
+  repository up for the host as a whole. The `repair:` and `overwrite:` lines of a
+  named check carry the names that have something to repair.
+- `Host` refuses a `Skill.needs` entry that is not one of its rules or agents, or
+  that names more than one.
 
 ### Changed
 
 - A global install no longer removes a local skill stub under Claude Code, where the
   global skill shadows it and the local one is inert. It still removes local copies
   of the kinds a harness loads from both places (rules, agents, Codex skills), which
-  is the line `--check` already drew for `stale`.
-- A named install writes no declared lines and does not call `after_install`.
+  is the line `--check` already drew for `stale`. `InstallReport.removed` no longer
+  lists such a stub.
+- The note a local install prints for a stub a global copy shadows no longer says
+  to remove it: a repository may carry that stub on purpose.
 
 ## [0.6.4] - 2026-11-13
 
