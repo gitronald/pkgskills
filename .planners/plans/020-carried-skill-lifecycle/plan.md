@@ -5,7 +5,7 @@ status: active
 branch: feature/020-carried-skill-lifecycle
 created: 2026-12-07T21:32:25-08:00
 concluded:
-pr:
+pr: https://github.com/gitronald/pkgskills/pull/44
 ---
 
 # Drop skills a repository no longer carries, and run a carried stub without the host
@@ -123,3 +123,4 @@ a `PATH` without the host, the stub's own command.
   - Worktree: `.worktrees/020-carried-skill-lifecycle`
   - PR: pending
 - **2026-12-07T22:01:31-08:00** — The requirement check is built: a local install warns, and a check notes without failing, where the repository does not require the host. The lock file's package list decides when it parses, else the project file, and a lock that does not parse falls back to the project file. Both are read at the repository root only. A check notes it only where a local copy is in place.
+- **2026-12-07T22:01:40-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/44
