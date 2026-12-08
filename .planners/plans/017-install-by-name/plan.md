@@ -92,6 +92,9 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
    check with no name judges everything. A repository that carries one skill checks
    it by name. Still to settle: whether a check with no name should say, for a
    skill missing locally while others are present, that a named check exists
+
+   **Settled 2026-12-07, by the owner:** it should. A check with no name that finds
+   some skills and not others still fails, and prints a note with the named check
 3. **A carried stub on a machine with a global install.** A global install must not
    delete a local stub the host says belongs in the repository, and `check` must not
    call it stale or report it as a fault when it is shadowed. With a declared scope
@@ -133,6 +136,19 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
 4. **Other artifact kinds.** Rules and declared lines are selected by the same
    means or always written. A rule that a repo-scoped skill depends on has to travel
    with it. Decide whether scope is a field on every `Artifact` or on `Skill` alone
+
+   **Settled 2026-12-07, by the owner:** a named install writes the named skills and
+   the rules and agents they depend on, and a named check judges the same set. The
+   package had no record of which rule a skill depends on, so the host declares it:
+   `Skill(..., needs=(...))`, empty by default. This is a declaration, which
+   decision 1 avoided, and it is accepted here because it is optional: a host that
+   declares nothing still gets named installs, of the skill alone. Of the six hosts
+   surveyed, one ships rules and two have a hook; the rest ship only skills
+
+   Decided in implementation, not put to the owner as a separate question: a named
+   install writes no declared lines and does not call `after_install`, and a named
+   check skips the lines and the host's `extra_checks`. Those set the repository up
+   for the host as a whole. To be confirmed at review
 5. **Dispatcher skills.** A dispatcher's sources are subcommands of one skill and
    install as one stub. A subset is of skills, never of a skill's sources
 
@@ -186,3 +202,7 @@ capability by raising its floor on this package and nothing else
   - PR: pending
 - **2026-12-07T19:20:57-08:00** — Decision 3 built: remove_stale_local skips a kind the harness shadows, so a global install leaves a local Claude Code skill stub in place and still removes local rules, agents, and Codex skills. Two tests changed to the new line; suite passes (550).
 - **2026-12-07T19:21:05-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/40
+- **2026-12-07T19:27:29-08:00** — Named installs built. `<cli> install [SKILL]...` and `--check` take positional skill names; `Host.select` resolves them, with each skill's `needs`, and refuses an unknown name before any write. The filter runs through install, guard, check, shadowed_skills, remove_stale_local, remove_previous, and leftover_previous. A full check prints the named check when skills are partly present. Decisions 2 and 4 recorded above.
+  - `installed_mode` is unchanged: beside a global install it resolves to global, which is how the stub that loads was rendered, and in a clone with only the carried stub it resolves to local
+  - 24 tests in tests/test_install_by_name.py; suite 574 passed, coverage 99%; ruff and pyrefly clean
+  - README section "One skill of several" and the changelog under Unreleased

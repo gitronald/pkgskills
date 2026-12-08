@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import typer
@@ -171,6 +172,7 @@ def _repair_hints(
     mode: Mode | None,
     rows: list[install_mod.Check],
     lines: list[install_mod.LineCheck],
+    names: Sequence[str] = (),
 ) -> list[str]:
     """The install commands that answer a failed check, one or two per mode.
 
@@ -183,6 +185,9 @@ def _repair_hints(
     A stale row is answered by removal, not by an install that recreates it. A
     line is repaired by the install of whichever mode the repo is in, and an
     unreadable file by no install at all, which its row already says.
+
+    ``names`` are the skills the check was narrowed to, and each command
+    carries them, so a repair writes no more than the check judged.
     """
     pending = [row for row in rows if row.status != "stale"]
     fixable = [found for found in lines if found.status in ("missing", "drifted")]
@@ -199,7 +204,7 @@ def _repair_hints(
         foreign = [row.path for row in rows_here if row.status == "foreign"]
         missing = m == line_mode and any(f.status == "missing" for f in fixable)
         if not foreign and (rows_here or missing):
-            hints.append(f"repair: {host.install_command(m)}")
+            hints.append(f"repair: {host.install_command(m, names=names)}")
         if foreign or (m == line_mode and drifted):
             reach: list[str] = []
             if foreign:
@@ -211,31 +216,65 @@ def _repair_hints(
                 )
                 reach.append(f"rewrites a line in {named}")
             hints.append(
-                f"overwrite: {host.install_command(m, force=True)}"
+                f"overwrite: {host.install_command(m, force=True, names=names)}"
                 f"  ({'; '.join(reach)})"
             )
     return hints
 
 
-def run_check(host: Host, root: Path, mode: Mode | None) -> bool:
+def _named_check_note(
+    host: Host, mode: Mode | None, rows: list[install_mod.Check]
+) -> str | None:
+    """The note for a full check that found some skills and not others.
+
+    A repository may carry one skill of several on purpose, and a check with no
+    name cannot tell that from a skill that went missing. So the check still
+    fails, and this names the command that judges only the skills found.
+    """
+    found: dict[str, Mode] = {}
+    absent: set[str] = set()
+    for row in rows:
+        if row.artifact.kind is not Kind.SKILL:
+            continue
+        if row.status == "missing":
+            absent.add(row.artifact.name)
+        else:
+            found.setdefault(row.artifact.name, row.mode)
+    absent -= found.keys()
+    if not found or not absent:
+        return None
+    command = host.check_command(mode or next(iter(found.values())), names=tuple(found))
+    return (
+        f"note: {len(absent)} of {len(found) + len(absent)} skills are not "
+        f"installed; to check only the ones that are: `{command}`"
+    )
+
+
+def run_check(
+    host: Host, root: Path, mode: Mode | None, names: Sequence[str] = ()
+) -> bool:
     """Print the drift table for ``host`` and return whether all rows are ok.
 
     The host's own :attr:`Host.extra_checks <pkgskills.host.Host.extra_checks>` rows
     print in the same table; only the ones that say they gate fold into the
     verdict.
+
+    ``names`` narrows the table to those skills and what they need. The lines
+    and the host's own rows are about the repository as a whole, and a narrowed
+    install does not write them, so a narrowed check does not judge them.
     """
     typer.echo(
         f"{host.dist} {host.resolved_version()} via pkgskills {pkgskills_version()}, "
         f"harness {', '.join(h.name for h in host.harnesses)}"
     )
-    rows = install_mod.check(host, root, mode)
+    rows = install_mod.check(host, root, mode, names=names)
     for row in rows:
         line = f"{row.status:<8}{row.mode:<7}{_relative(row.path, root)}"
         if row.reason:
             line += f"  ({row.reason})"
         typer.echo(line)
     # The mode column is blank: a line lives in the repo whatever the mode.
-    lines = install_mod.check_lines(host, root)
+    lines = [] if names else install_mod.check_lines(host, root)
     for found in lines:
         text = f"{found.status:<8}{'':<7}{_relative(found.path, root)}"
         if found.status == "drifted":
@@ -245,7 +284,11 @@ def run_check(host: Host, root: Path, mode: Mode | None) -> bool:
         elif found.status == "unreadable":
             text += "  (cannot be read; fix the file, then reinstall)"
         typer.echo(text)
-    extras = tuple(host.extra_checks(host, root, mode)) if host.extra_checks else ()
+    extras = (
+        tuple(host.extra_checks(host, root, mode))
+        if host.extra_checks and not names
+        else ()
+    )
     for extra in extras:
         # The mode column is blank: these rows are about the clone, not about a
         # file that exists once per mode.
@@ -253,7 +296,7 @@ def run_check(host: Host, root: Path, mode: Mode | None) -> bool:
     for extra in extras:
         if extra.note:
             _err(f"note: {extra.note}")
-    for path in install_mod.shadowed_skills(host, root):
+    for path in install_mod.shadowed_skills(host, root, names=names):
         _err(
             f"note: a global copy shadows the per-repo stub at "
             f"{_relative(path, root)}; the global one is what loads"
@@ -264,7 +307,7 @@ def run_check(host: Host, root: Path, mode: Mode | None) -> bool:
         for m in (
             (mode,) if mode is not None else install_mod.location_modes(host, root)
         )
-        for path in install_mod.leftover_previous(host, m, root)
+        for path in install_mod.leftover_previous(host, m, root, names=names)
     ]
     for path in leftover:
         _err(_leftover_note(path, root))
@@ -275,20 +318,28 @@ def run_check(host: Host, root: Path, mode: Mode | None) -> bool:
         if row.status == "stale":
             _err(f"remove: {_relative(row.path, root)}")
     bad_lines = [found for found in lines if not found.ok]
-    for hint in _repair_hints(host, root, mode, bad, bad_lines):
+    for hint in _repair_hints(host, root, mode, bad, bad_lines, names):
         _err(hint)
+    note = None if names else _named_check_note(host, mode, rows)
+    if note:
+        _err(note)
     return not bad and not bad_lines and not any(extra.gates for extra in extras)
 
 
-def run_install(host: Host, root: Path, mode: Mode, *, force: bool) -> None:
-    """Install for ``mode`` and narrate the outcome, exiting 1 on refusal."""
+def run_install(
+    host: Host, root: Path, mode: Mode, *, force: bool, names: Sequence[str] = ()
+) -> None:
+    """Install for ``mode`` and narrate the outcome, exiting 1 on refusal.
+
+    ``names`` narrows the install to those skills and what they need.
+    """
     if mode == "global" and shutil.which(host.cli) is None:
         _err(
             f"warning: `{host.cli}` is not on PATH; a global stub dispatches via "
             f"bare `{host.cli}`. Install it as a tool, or re-run with --local."
         )
     try:
-        report = install_mod.install(host, root, mode, force=force)
+        report = install_mod.install(host, root, mode, force=force, names=names)
     except install_mod.ForeignArtifactError as exc:
         _err(
             f"refusing to overwrite {exc.path}: {exc.reason}. "
@@ -360,6 +411,12 @@ def _install_command(app: typer.Typer, host: Host) -> None:
     )
 
     def install(
+        names: list[str] | None = typer.Argument(
+            None,
+            metavar="[SKILL]...",
+            help="Skills to install or check, with the rules and agents they "
+            "need. Default: everything this host ships.",
+        ),
         local: bool | None = typer.Option(None, "--local/--global", help=mode_help),
         check: bool = typer.Option(
             False, "--check", help="Report drift without writing; exit 1 unless ok."
@@ -376,7 +433,10 @@ def _install_command(app: typer.Typer, host: Host) -> None:
         # since the harness loads from both. With one mode, or with a flag, there
         # is one location to judge, and it has to be one that exists at this root.
         scoped = local is not None or one_mode
+        chosen = tuple(names or ())
         try:
+            # An unknown name is refused here, before anything is written.
+            host.select(chosen)
             mode = _requested_mode(host, local)
             if scoped or not check:
                 install_mod.require_mode(host, root, mode)
@@ -384,9 +444,9 @@ def _install_command(app: typer.Typer, host: Host) -> None:
             _err(str(exc))
             raise typer.Exit(1) from None
         if check:
-            ok = run_check(host, root, mode if scoped else None)
+            ok = run_check(host, root, mode if scoped else None, chosen)
             raise typer.Exit(0 if ok else 1)
-        run_install(host, root, mode, force=force)
+        run_install(host, root, mode, force=force, names=chosen)
 
     app.command("install")(install)
 

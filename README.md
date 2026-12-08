@@ -137,6 +137,7 @@ yourtool = "yourtool.cli:HOST"
 | `yourtool install --local` / `--global` | Write them under the enclosing repository, or under `~/.claude/` and `~/.agents/`. Naming a mode the host does not declare is an error. |
 | `yourtool install --check` | Report `ok`, `drifted`, `stale`, `missing`, or `foreign` per file (and `unreadable` per declared line); exit 1 unless all ok. |
 | `yourtool install --force` | Replace files the host did not generate, and rewrite drifted lines. |
+| `yourtool install [SKILL]...` | Narrow any of the above to the named skills. See [One skill of several](#one-skill-of-several). |
 | `yourtool permissions [--level L] [--global] [--apply] [--codex]` | Print or apply an automation-level allow-rule profile; `--codex` prints a Codex rules fragment and refuses `--apply` (only when the host declares one). |
 
 The enclosing repository is the nearest ancestor of the working directory
@@ -253,6 +254,43 @@ with `pkgskills.render_prompt(text, host.invocation(mode))` and get `mode` from
 `pkgskills.printing_mode(host, root)`, which is what `skill` and `doc` use — the
 installed mode when there is one, the host's default before the first install.
 Resolving it any other way prints commands that do not run.
+
+### One skill of several
+
+A host's skills do not always belong in the same place. One that acts on other
+repositories suits a global install, while one that acts on the repository it
+runs in is better committed there, so everyone who clones it has the skill. Name
+the skills after `install` to install, or check, only those:
+
+```bash
+yourtool install --local setup    # write the one stub into this repository
+yourtool install --check setup    # judge that stub and nothing else
+```
+
+`install` with no name still writes everything, and `--check` with no name still
+judges everything. A name the host does not declare as a skill is refused before
+anything is written. A subset is of skills, never of a dispatcher's subcommands.
+
+A skill that does not work without one of the host's rules or agents says so,
+and a named install or check then covers those too:
+
+```python
+(Skill(name="setup", sources=("setup/SKILL.md",), needs=("yourtool",)),)
+(Rule(name="yourtool", source="rules/yourtool.md"),)
+```
+
+A named install writes no [declared lines](#one-line-in-a-file-the-host-does-not-own)
+and runs no [`after_install` hook](#hooks-for-host-specific-work), and a named
+check skips the lines and the host's own rows. Those set a repository up for the
+host as a whole, which is a full install's job.
+
+A stub a repository carries survives a global install run inside it. Under Claude
+Code the global skill shadows the local one, so the carried stub is inert on a
+machine that has both, and `install` leaves it alone. A local copy of a kind the
+harness loads from both places (a rule, an agent, a Codex skill) is still
+removed, since that one is a live duplicate. When a check with no name finds
+some skills and not others, it fails as before and prints the named check to run
+instead.
 
 ## The stamp and the check
 
