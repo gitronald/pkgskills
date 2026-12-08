@@ -43,7 +43,7 @@ def _sharing() -> Host:
     return dataclasses.replace(EXAMPLE, artifacts=(first, second, rule, agent))
 
 
-def _path(host: Host, base: Path, kind: Kind, name: str) -> Path:
+def _path(base: Path, kind: Kind, name: str) -> Path:
     return base / CLAUDE_CODE.relative_path(kind, name)
 
 
@@ -62,8 +62,8 @@ def _on_path(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_full_local_install_is_reduced_to_one_carried_skill(box: Sandbox) -> None:
     _run(TWO, "install", "--local")
-    tidy = _path(TWO, box.repo, Kind.SKILL, "tidy")
-    audit = _path(TWO, box.repo, Kind.SKILL, "audit")
+    tidy = _path(box.repo, Kind.SKILL, "tidy")
+    audit = _path(box.repo, Kind.SKILL, "audit")
     assert not inst.is_carried(tidy, TWO)
 
     # The named check is what says the other skill is still there.
@@ -89,14 +89,14 @@ def test_a_full_local_install_is_reduced_to_one_carried_skill(box: Sandbox) -> N
 
 def test_nothing_is_removed_without_yes(box: Sandbox) -> None:
     _run(TWO, "install", "--local")
-    before = _path(TWO, box.repo, Kind.SKILL, "tidy").read_text()
+    before = _path(box.repo, Kind.SKILL, "tidy").read_text()
     result = _run(TWO, "uninstall", "--local", "audit")
     assert result.exit_code == 1
     assert "would remove .claude/skills/audit/SKILL.md" in result.stdout
     assert "would mark .claude/skills/tidy/SKILL.md as carried" in result.stdout
     assert "re-run with --yes" in result.stderr
-    assert _path(TWO, box.repo, Kind.SKILL, "audit").is_file()
-    assert _path(TWO, box.repo, Kind.SKILL, "tidy").read_text() == before
+    assert _path(box.repo, Kind.SKILL, "audit").is_file()
+    assert _path(box.repo, Kind.SKILL, "tidy").read_text() == before
 
 
 def test_the_short_flag_confirms(box: Sandbox) -> None:
@@ -125,10 +125,10 @@ def test_a_repository_that_lost_a_stub_by_hand_is_marked_carried(
     box: Sandbox,
 ) -> None:
     _run(TWO, "install", "--local")
-    _path(TWO, box.repo, Kind.SKILL, "audit").unlink()
+    _path(box.repo, Kind.SKILL, "audit").unlink()
     result = _run(TWO, "uninstall", "--local", "audit", "-y")
     assert "marked .claude/skills/tidy/SKILL.md as carried" in result.stdout
-    assert inst.is_carried(_path(TWO, box.repo, Kind.SKILL, "tidy"), TWO)
+    assert inst.is_carried(_path(box.repo, Kind.SKILL, "tidy"), TWO)
 
 
 # -- what is not the host's --------------------------------------------------
@@ -136,7 +136,7 @@ def test_a_repository_that_lost_a_stub_by_hand_is_marked_carried(
 
 def test_a_hand_written_file_at_a_skills_path_survives(box: Sandbox) -> None:
     _run(TWO, "install", "--local")
-    audit = _path(TWO, box.repo, Kind.SKILL, "audit")
+    audit = _path(box.repo, Kind.SKILL, "audit")
     audit.write_text("mine\n", encoding="utf-8")
     result = _run(TWO, "uninstall", "--local", "-y")
     assert result.exit_code == 0
@@ -147,7 +147,7 @@ def test_a_hand_written_file_at_a_skills_path_survives(box: Sandbox) -> None:
 
 def test_a_skill_directory_that_holds_something_else_stays(box: Sandbox) -> None:
     _run(TWO, "install", "--local")
-    audit = _path(TWO, box.repo, Kind.SKILL, "audit")
+    audit = _path(box.repo, Kind.SKILL, "audit")
     (audit.parent / "notes.md").write_text("mine\n", encoding="utf-8")
     _run(TWO, "uninstall", "--local", "audit", "-y")
     assert not audit.exists()
@@ -155,8 +155,8 @@ def test_a_skill_directory_that_holds_something_else_stays(box: Sandbox) -> None
 
 
 def test_a_symlink_or_directory_at_the_path_is_left(box: Sandbox) -> None:
-    tidy = _path(TWO, box.repo, Kind.SKILL, "tidy")
-    audit = _path(TWO, box.repo, Kind.SKILL, "audit")
+    tidy = _path(box.repo, Kind.SKILL, "tidy")
+    audit = _path(box.repo, Kind.SKILL, "audit")
     tidy.mkdir(parents=True)
     audit.parent.mkdir(parents=True)
     audit.symlink_to(box.home / "nowhere")
@@ -174,7 +174,7 @@ def test_a_local_path_that_reaches_the_global_file_is_left(box: Sandbox) -> None
     result = _run(TWO, "uninstall", "--local", "-y")
     assert "reached through a link" in result.stderr
     assert "removed .claude" not in result.stdout
-    assert _path(TWO, box.home, Kind.SKILL, "tidy").is_file()
+    assert _path(box.home, Kind.SKILL, "tidy").is_file()
 
 
 def test_a_path_that_reaches_a_skill_that_stays_is_left(box: Sandbox) -> None:
@@ -193,8 +193,8 @@ def test_a_path_that_reaches_a_skill_that_stays_is_left(box: Sandbox) -> None:
 def test_a_rule_another_installed_skill_needs_is_kept(box: Sandbox) -> None:
     host = _sharing()
     _run(host, "install", "--local")
-    rule = _path(host, box.repo, Kind.RULE, "examplehost")
-    agent = _path(host, box.repo, Kind.AGENT, "example-reviewer")
+    rule = _path(box.repo, Kind.RULE, "examplehost")
+    agent = _path(box.repo, Kind.AGENT, "example-reviewer")
 
     result = _run(host, "uninstall", "--local", "add", "-y")
     assert result.exit_code == 0
@@ -204,7 +204,7 @@ def test_a_rule_another_installed_skill_needs_is_kept(box: Sandbox) -> None:
     assert "kept .claude/rules/examplehost.md" in result.stderr
     assert not agent.exists()
     assert inst.is_carried(rule, host)
-    assert inst.is_carried(_path(host, box.repo, Kind.SKILL, "close"), host)
+    assert inst.is_carried(_path(box.repo, Kind.SKILL, "close"), host)
 
     # With the last skill that needs it gone, the rule goes too.
     result = _run(host, "uninstall", "--local", "close", "-y")
@@ -217,7 +217,7 @@ def test_a_rule_no_named_skill_needs_is_not_touched(box: Sandbox) -> None:
     _run(EXAMPLE, "install", "--local")
     result = _run(EXAMPLE, "uninstall", "--local", "example", "-y")
     assert result.exit_code == 0
-    rule = _path(EXAMPLE, box.repo, Kind.RULE, "examplehost")
+    rule = _path(box.repo, Kind.RULE, "examplehost")
     assert rule.is_file()
     assert not inst.is_carried(rule, EXAMPLE)
 
@@ -228,17 +228,17 @@ def test_a_rule_no_named_skill_needs_is_not_touched(box: Sandbox) -> None:
 def test_a_global_uninstall_leaves_the_repository_alone(box: Sandbox) -> None:
     _run(TWO, "install", "--global")
     _run(TWO, "install", "--local", "tidy")
-    local = _path(TWO, box.repo, Kind.SKILL, "tidy")
+    local = _path(box.repo, Kind.SKILL, "tidy")
 
     result = _run(TWO, "uninstall", "--global")
     assert result.exit_code == 1
-    assert _path(TWO, box.home, Kind.SKILL, "tidy").is_file()
+    assert _path(box.home, Kind.SKILL, "tidy").is_file()
 
     # The host's default mode, so no flag is the same location.
     result = _run(TWO, "uninstall", "-y")
     assert result.exit_code == 0
-    assert not _path(TWO, box.home, Kind.SKILL, "tidy").exists()
-    assert not _path(TWO, box.home, Kind.SKILL, "audit").exists()
+    assert not _path(box.home, Kind.SKILL, "tidy").exists()
+    assert not _path(box.home, Kind.SKILL, "audit").exists()
     assert local.is_file()
 
 
@@ -246,7 +246,7 @@ def test_a_named_global_uninstall_marks_nothing(box: Sandbox) -> None:
     _run(TWO, "install", "--global")
     result = _run(TWO, "uninstall", "--global", "audit", "-y")
     assert "as carried" not in result.stdout
-    assert not inst.is_carried(_path(TWO, box.home, Kind.SKILL, "tidy"), TWO)
+    assert not inst.is_carried(_path(box.home, Kind.SKILL, "tidy"), TWO)
 
 
 def test_a_mode_the_host_lacks_and_an_unknown_name_are_refused(box: Sandbox) -> None:
@@ -276,13 +276,13 @@ def test_a_previous_name_goes_with_the_artifact(box: Sandbox) -> None:
         EXAMPLE.skills[0], name="fresh", previous_names=("example", "older")
     )
     renamed = dataclasses.replace(EXAMPLE, artifacts=(skill, *EXAMPLE.artifacts[1:]))
-    older = _path(renamed, box.repo, Kind.SKILL, "older")
+    older = _path(box.repo, Kind.SKILL, "older")
     older.parent.mkdir()
     older.write_text("mine\n", encoding="utf-8")
 
     result = _run(renamed, "uninstall", "--local", "-y")
     assert "removed .claude/skills/example/SKILL.md" in result.stdout
-    assert not _path(renamed, box.repo, Kind.SKILL, "example").parent.exists()
+    assert not _path(box.repo, Kind.SKILL, "example").parent.exists()
     # An unstamped file at a previous name is nobody's to report.
     assert older.read_text(encoding="utf-8") == "mine\n"
     assert "older" not in result.output
@@ -325,8 +325,8 @@ def test_a_dry_run_reports_and_changes_nothing(box: Sandbox) -> None:
     report = inst.uninstall(TWO, box.repo, "local", names=["audit"], dry_run=True)
     assert report.dry_run
     assert report.names == ("audit",)
-    audit = _path(TWO, box.repo, Kind.SKILL, "audit")
-    tidy = _path(TWO, box.repo, Kind.SKILL, "tidy")
+    audit = _path(box.repo, Kind.SKILL, "audit")
+    tidy = _path(box.repo, Kind.SKILL, "tidy")
     # One file per harness.
     assert audit in report.removed and len(report.removed) == len(TWO.harnesses)
     assert tidy in report.carried and len(report.carried) == len(TWO.harnesses)
