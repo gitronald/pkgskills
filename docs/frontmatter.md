@@ -80,6 +80,9 @@ In the stamp, and only there. Every generated file carries five keys under
 | `pkgskills-mode` | the install mode, `global` or `local` |
 | `pkgskills-note` | a fixed warning that a bare `install` overwrites edits |
 
+A file written by an install narrowed to named skills carries a sixth,
+`pkgskills-scope: "named"`, which marks it as one the repository carries.
+
 It is what `install --check` matches on. The command that repairs a file is not
 in it, because that follows from the host and the mode: a stub's body prints it,
 and `install --check` prints what each row that is not `ok` needs.

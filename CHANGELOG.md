@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### Added
+
+- `<cli> install [SKILL]...`: an install, and `--check`, can be narrowed to named
+  skills, so a repository can carry one skill of several. With no name both cover
+  everything, as before. An unknown name is refused before anything is written.
+  `install`, `check`, `guard`, `shadowed_skills`, `remove_stale_local`,
+  `remove_previous`, and `leftover_previous` take `names`, and so do
+  `Host.placements`, `Host.install_command`, and `Host.check_command`.
+- `Skill.needs` names the rules and agents a skill does not work without. A named
+  install or check covers them too. `Host.select(names)` returns the selection.
+- `InstallReport.names`: the skills an install was narrowed to.
+- A check with no name that finds some skills in the repository and others
+  nowhere prints the named check to run instead. It still fails.
+- A named install writes no declared lines and does not call `after_install`, and
+  a named check skips the lines and the host's `extra_checks`. Those set a
+  repository up for the host as a whole. The `repair:` and `overwrite:` lines of a
+  named check carry the names that have something to repair.
+- A file written by a named install carries one more stamp key,
+  `pkgskills-scope: "named"`. Its stub checks and repairs itself by name, a global
+  install leaves it in place whatever its kind, and it is not `stale` beside a
+  global copy: `--check` notes the pair instead. Files from a full install are
+  unchanged, and neither kind reads `drifted` under the other kind of check. A
+  named install over a file from a full install leaves it without the key.
+  `is_carried` and `doubled_carried` read it, and `render`, `render_stub`,
+  `render_copy`, `render_stamp`, and `write_artifact` take `named`.
+- `Doc.skill` names the skill a document belongs to, and `<cli> doc NAME` then
+  prints with that skill's prefix.
+- `installed_mode` and `printing_mode` take the artifact being printed, so
+  `<cli> skill NAME` uses the prefix that skill's own stub does when one skill is
+  local and another global. `rule` and `agent` do the same.
+- `pkgskills check` runs as a named check of the skills present at some location
+  where a named install's files exist and some skill is installed nowhere. With
+  every skill present, or no such file, it is the full check.
+- `Host` refuses a `Skill.needs` entry that is not one of its rules or agents, or
+  that names more than one.
+
+### Changed
+
+- A global install no longer removes a local skill stub under Claude Code, where the
+  global skill shadows it and the local one is inert. It still removes local copies
+  of the kinds a harness loads from both places (rules, agents, Codex skills), which
+  is the line `--check` already drew for `stale`. `InstallReport.removed` no longer
+  lists such a stub.
+- The note a local install prints for a stub a global copy shadows no longer says
+  to remove it: a repository may carry that stub on purpose.
+
+### Fixed
+
+- A global install run in a repository whose `.claude` or `.agents` directory
+  links to the global one deleted the files it had just written, taking the
+  repository's path for a second copy. Two paths that reach one file now count as
+  one, in the install, the removal of stale and renamed copies, and `--check`.
+- A previous name that reaches a current file (through a link, or by case on a
+  volume that ignores it) no longer removes that file or reads `stale`.
+- A directory or a dangling link at a global path no longer counts as a global
+  install, which had made a correct local copy read `stale` with a `remove:` line.
+- `install --force` on a target that is a directory raised `IsADirectoryError`
+  after writing the files before it. It is now refused before the first write,
+  and `--check` prints a `blocked:` line in place of `overwrite:`.
+- An install refuses a target that is a different artifact's file reached through
+  a link, with or without `--force`, and `--check` says so on a `blocked:` line.
+- A declared line's key with padding or a leading `#` is refused at declaration.
+  It was appended again by every install.
+- Appending a declared line uses the ending of the file's last line, and rewriting
+  one keeps that line's own, where both used to rewrite the file with `\n`.
+- `permissions --local --apply` refuses a local settings file that links to the
+  user-wide one.
+- A flagless `--check` judges a copy one harness is missing at the location
+  another harness holds its own, so the repair restores it there.
+- `pkgskills check` asks a one-mode host's `extra_checks` for that mode, as the
+  host's own check does.
+- A global-only host whose CLI is off `PATH` is no longer told to re-run with
+  `--local`.
+
 ## [0.6.4] - 2026-11-13
 
 ### Changed

@@ -41,6 +41,7 @@ from pkgskills.stamp import (
     mask_versions,
     stamped_by,
     stamped_mode,
+    stamped_named,
 )
 
 Status = Literal["ok", "drifted", "stale", "missing", "foreign"]
@@ -55,10 +56,13 @@ LineStatus = Literal["ok", "drifted", "missing", "unreadable"]
 class ForeignArtifactError(Exception):
     """A write was refused because the target is not ours to replace."""
 
-    def __init__(self, path: Path, reason: str) -> None:
+    def __init__(self, path: Path, reason: str, *, forceable: bool = True) -> None:
         super().__init__(f"{path}: {reason}")
         self.path = path
         self.reason = reason
+        #: False when ``--force`` would not help: the target cannot be written
+        #: as a file at all, or writing it would write another artifact's file.
+        self.forceable = forceable
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,10 @@ class InstallReport:
 
     ``renamed`` lists the stamped files removed from an artifact's previous
     names; ``leftover`` lists the unstamped files found there and left alone.
+
+    ``names`` are the skills the install was narrowed to, empty for a full one.
+    A narrowed install writes no lines and runs no hook, so a hook never sees a
+    report with names; they are here for a caller that narrates the report.
     """
 
     host: Host
@@ -137,6 +145,7 @@ class InstallReport:
     lines: tuple[LineWrite, ...] = field(default_factory=tuple)
     renamed: tuple[Path, ...] = field(default_factory=tuple)
     leftover: tuple[Path, ...] = field(default_factory=tuple)
+    names: tuple[str, ...] = field(default_factory=tuple)
 
 
 # -- locations ---------------------------------------------------------------
@@ -261,6 +270,21 @@ def occupied(path: Path) -> bool:
     return path.is_symlink() or path.exists()
 
 
+def same_file(one: Path, other: Path) -> bool:
+    """True when both paths exist and name one file on disk.
+
+    Two built paths can differ as text and still be one file: a directory above
+    either may be a link to the other's, and a case-insensitive volume folds
+    names that differ only by case. Every decision to remove or overwrite a
+    file asks this first, since a comparison of the paths as written would take
+    one file for two and delete the copy it meant to keep.
+    """
+    try:
+        return one.samefile(other)
+    except OSError:
+        return False
+
+
 def read_plain(path: Path, *, newline: str | None = None) -> str | None:
     """The text of a readable plain file, else ``None``. Never raises.
 
@@ -279,6 +303,22 @@ def is_generated(path: Path, host: Host) -> bool:
     """True only for a plain file that ``host`` generated."""
     text = read_plain(path)
     return text is not None and is_stamped(text, host)
+
+
+def _is_full(path: Path, host: Host) -> bool:
+    """True for a file ``host`` generated in an install that was not narrowed."""
+    return is_generated(path, host) and not is_carried(path, host)
+
+
+def is_carried(path: Path, host: Host) -> bool:
+    """True for a plain file a named install of ``host`` wrote.
+
+    Such a file is one a repository carries on purpose, a skill of several or
+    something that skill needs. The stamp says so, which is the only record
+    there is: nothing else remembers how an install was narrowed.
+    """
+    text = read_plain(path)
+    return text is not None and stamped_named(text, host)
 
 
 # -- checking ----------------------------------------------------------------
@@ -343,9 +383,16 @@ def check_artifact(
     down. The default re-derives it, so a lone call still works.
     """
     path = artifact_path(host, art, mode, root, harness)
-    status, reason = classify(path, host, render(host, art, mode), mode)
-    if status in ("ok", "drifted") and stale_local(
-        host, art, mode, root, harness, installed=installed
+    # A file is judged against the render its own stamp names, so a carried
+    # stub is not drifted under a full check, nor a full one under a named check.
+    carried = is_carried(path, host)
+    status, reason = classify(path, host, render(host, art, mode, named=carried), mode)
+    # A carried copy is kept on purpose, so a global one beside it does not make
+    # it a leftover; :func:`doubled_carried` reports the pair.
+    if (
+        status in ("ok", "drifted")
+        and not carried
+        and stale_local(host, art, mode, root, harness, installed=installed)
     ):
         return Check(
             art,
@@ -358,8 +405,15 @@ def check_artifact(
     return Check(art, mode, harness, path, status, reason)
 
 
-def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
-    """Drift for every artifact.
+def check(
+    host: Host, root: Path, mode: Mode | None = None, *, names: Sequence[str] = ()
+) -> list[Check]:
+    """Drift for every artifact, or for the ones ``names`` selects.
+
+    ``names`` narrows the run as :meth:`Host.select <pkgskills.host.Host.select>`
+    does, so a repository that carries one skill of several checks it by name
+    and is not told the rest are missing. Raises ``ValueError`` for a name that
+    is not one of the host's skills.
 
     With ``mode`` given, each artifact is judged at that one location. Without
     it, every occupied location the host supports is judged, in the host's
@@ -373,17 +427,37 @@ def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
     # Re-deriving it per row would re-walk the filesystem for every artifact.
     installed = installed_mode(host, root)
     modes = (mode,) if mode is not None else location_modes(host, root)
+    every = host.placements()
     results: list[Check] = []
-    for art in host.artifacts:
+    current = {
+        m: [artifact_path(host, art, m, root, harness) for art, harness in every]
+        for m in modes
+    }
+    for art in host.select(names):
         harnesses = host.harnesses_for(art.kind)
+        # Where one harness's copy is missing, it is judged where another
+        # harness holds its own, not at the host's first mode: the repair then
+        # restores the copy beside the one that survived.
+        held = [
+            m
+            for m in modes
+            if any(occupied(artifact_path(host, art, m, root, h)) for h in harnesses)
+        ]
         locations = {
-            harness.name: [
-                m
-                for m in modes
-                if mode is not None
-                or occupied(artifact_path(host, art, m, root, harness))
-            ]
-            or [modes[0]]
+            harness.name: _distinct(
+                host,
+                art,
+                root,
+                harness,
+                [
+                    m
+                    for m in modes
+                    if mode is not None
+                    or occupied(artifact_path(host, art, m, root, harness))
+                ]
+                or held[:1]
+                or [modes[0]],
+            )
             for harness in harnesses
         }
         for m in modes:
@@ -398,7 +472,10 @@ def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
         for m in modes:
             for harness in harnesses:
                 for name, path in previous_paths(host, art, m, root, harness):
-                    if is_generated(path, host):
+                    # A previous name that reaches a current file is that file.
+                    if is_generated(path, host) and not any(
+                        same_file(path, live) for live in current[m]
+                    ):
                         results.append(
                             Check(
                                 art,
@@ -413,7 +490,28 @@ def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
     return results
 
 
-def leftover_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
+def _distinct(
+    host: Host, art: Artifact, root: Path, harness: Harness, modes: list[Mode]
+) -> list[Mode]:
+    """``modes`` without the ones whose path is an earlier mode's file.
+
+    A local path that reaches the global file through a link is not a second
+    copy, so it earns no row of its own.
+    """
+    kept: list[Mode] = []
+    for m in modes:
+        path = artifact_path(host, art, m, root, harness)
+        if not any(
+            same_file(path, artifact_path(host, art, earlier, root, harness))
+            for earlier in kept
+        ):
+            kept.append(m)
+    return kept
+
+
+def leftover_previous(
+    host: Host, mode: Mode, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Unstamped files sitting at an artifact's previous names for ``mode``.
 
     Never removed, since nothing says they are ours; surfaced so the user can
@@ -421,7 +519,7 @@ def leftover_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
     path is not a leftover rule that will be auto-loaded.
     """
     found: list[Path] = []
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
         for _, path in previous_paths(host, art, mode, root, harness):
             text = read_plain(path)
             if text is not None and not is_stamped(text, host):
@@ -455,6 +553,16 @@ def _find_line(text: str, key: str) -> tuple[int, str] | None:
     return found
 
 
+def _line_ending(text: str) -> str:
+    """The ending of ``text``'s last terminated line, or ``\\n`` when it has none."""
+    lines = text.splitlines(keepends=True)
+    for raw in reversed(lines):
+        ending = raw[len(raw.rstrip("\r\n")) :]
+        if ending:
+            return ending
+    return "\n"
+
+
 def _read_line(line: Line, root: Path) -> tuple[LineCheck, str]:
     """The verdict for ``line`` and the text it was read from, in one read.
 
@@ -464,7 +572,7 @@ def _read_line(line: Line, root: Path) -> tuple[LineCheck, str]:
     path = line_path(line, root)
     if not occupied(path):
         return LineCheck(line, path, "missing"), ""
-    text = read_plain(path)
+    text = read_plain(path, newline="")
     if text is None:
         return LineCheck(line, path, "unreadable"), ""
     found = _find_line(text, line.key)
@@ -504,10 +612,12 @@ def write_line(line: Line, root: Path, *, force: bool = False) -> LineWrite:
     if before.status == "missing":
         # Absent, or a readable file with no line for the key: anything else
         # was called `unreadable` above.
-        if text and not text.endswith("\n"):
-            text += "\n"
+        # The file's own line ending, kept: the text was read untranslated.
+        eol = _line_ending(text)
+        if text and not text.endswith(("\n", "\r")):
+            text += eol
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text + line.text + "\n", encoding="utf-8")
+        path.write_text(text + line.text + eol, encoding="utf-8", newline="")
         return LineWrite(before, True)
     if not force:
         return LineWrite(before, False)
@@ -515,9 +625,9 @@ def write_line(line: Line, root: Path, *, force: bool = False) -> LineWrite:
     assert found is not None  # `drifted` means this same text has the line
     number = found[0]
     lines = text.splitlines(keepends=True)
-    ends = "\n" if lines[number].endswith("\n") else ""
+    ends = lines[number][len(lines[number].rstrip("\r\n")) :]
     lines[number] = line.text + ends
-    path.write_text("".join(lines), encoding="utf-8")
+    path.write_text("".join(lines), encoding="utf-8", newline="")
     return LineWrite(before, True)
 
 
@@ -526,8 +636,14 @@ def write_lines(host: Host, root: Path, *, force: bool = False) -> list[LineWrit
     return [write_line(line, root, force=force) for line in host.lines]
 
 
-def installed_mode(host: Host, root: Path) -> Mode | None:
+def installed_mode(host: Host, root: Path, art: Artifact | None = None) -> Mode | None:
     """The mode an existing install resolves to, or ``None``.
+
+    With ``art``, the mode that artifact itself is installed in, when it is
+    installed anywhere: a repository may carry one skill locally beside a
+    global install of the rest, and what is printed for that skill has to use
+    the prefix its own stub does. An artifact installed nowhere resolves as the
+    host does.
 
     Modes are tried in the host's declared order, so the host's preference
     decides which of two coexisting installs is the one being used.
@@ -543,19 +659,27 @@ def installed_mode(host: Host, root: Path) -> Mode | None:
     :attr:`~pkgskills.host.Host.default_mode` themselves, while callers asking "has
     this repo been pinned to global?" need the difference.
     """
-    artifacts = host.skills or host.artifacts
-    for mode in location_modes(host, root):
-        for harness in host.harnesses:
-            for art in artifacts:
-                if harness.supports(art.kind) and occupied(
-                    artifact_path(host, art, mode, root, harness)
-                ):
-                    return mode
+    groups: list[Sequence[Artifact]] = [host.skills or host.artifacts]
+    if art is not None:
+        groups.insert(0, (art,))
+    for artifacts in groups:
+        for mode in location_modes(host, root):
+            for harness in host.harnesses:
+                for found in artifacts:
+                    # A file, reached through a link or not: a directory or a
+                    # dangling link sits at the path and installs nothing.
+                    if (
+                        harness.supports(found.kind)
+                        and artifact_path(host, found, mode, root, harness).is_file()
+                    ):
+                        return mode
     return None
 
 
-def printing_mode(host: Host, root: Path) -> Mode:
+def printing_mode(host: Host, root: Path, art: Artifact | None = None) -> Mode:
     """The mode a *printed* body should render ``{cli}`` for.
+
+    ``art`` is the artifact being printed, as for :func:`installed_mode`.
 
     :func:`installed_mode` when anything is installed, the first mode with a
     location at ``root`` when nothing is, which is the host's
@@ -564,7 +688,7 @@ def printing_mode(host: Host, root: Path) -> Mode:
     keeps a print command of its own has to make it the same way ``skill`` and
     ``doc`` do or the commands it prints will not run.
     """
-    return installed_mode(host, root) or location_modes(host, root)[0]
+    return installed_mode(host, root, art) or location_modes(host, root)[0]
 
 
 def stale_local(
@@ -608,39 +732,121 @@ def stale_local(
     if resolved != "global":
         return False
     glob = artifact_path(host, art, "global", root, harness)
-    return occupied(glob) and not root_is_home(root)
+    local = artifact_path(host, art, "local", root, harness)
+    # The global copy has to be a file to supersede anything, and a different
+    # file from the local one.
+    return glob.is_file() and not root_is_home(root) and not same_file(local, glob)
 
 
-def shadowed_skills(host: Host, root: Path) -> list[Path]:
+def shadowed_skills(host: Host, root: Path, *, names: Sequence[str] = ()) -> list[Path]:
     """Local skill stubs that a global copy of the same skill shadows.
 
     Under Claude Code's precedence the global skill wins, so a per-repo stub
     with the same name is inert. Empty when the repo root is ``$HOME``, where
     the two paths coincide and there is really only one file, and empty for a
     host with no global mode, which never puts a stub there to shadow with.
+    ``names`` narrows the skills looked at.
     """
     if not host.supports_mode("global") or root_is_home(root):
         return []
     out: list[Path] = []
-    for skill in host.skills:
+    for skill in host.select(names):
+        if not isinstance(skill, Skill):
+            continue
         for harness in host.harnesses_for(skill.kind):
             if not harness.shadows(skill.kind):
                 continue
             glob = artifact_path(host, skill, "global", root, harness)
             local = artifact_path(host, skill, "local", root, harness)
+            if same_file(local, glob):
+                continue
             if occupied(glob) and occupied(local):
                 out.append(local)
+    return out
+
+
+def doubled_carried(host: Host, root: Path, *, names: Sequence[str] = ()) -> list[Path]:
+    """Carried local copies that a global copy loads beside.
+
+    Only kinds the harness loads from both bases: both copies are then in
+    context at once. The local one was written by a named install, so it stays
+    and is not ``stale``, and this is how a check says the pair exists. Empty at
+    ``$HOME``, where the two paths are one file.
+    """
+    if not host.supports_mode("global") or root_is_home(root):
+        return []
+    out: list[Path] = []
+    for art, harness in host.placements(names):
+        if not harness.both_load(art.kind):
+            continue
+        local = artifact_path(host, art, "local", root, harness)
+        glob = artifact_path(host, art, "global", root, harness)
+        if is_carried(local, host) and occupied(glob) and not same_file(local, glob):
+            out.append(local)
     return out
 
 
 # -- writing -----------------------------------------------------------------
 
 
-def guard(host: Host, root: Path, mode: Mode, *, force: bool) -> None:
-    """Refuse the install if any target is foreign and ``force`` is off."""
+def _file_id(path: Path) -> tuple[int, int] | None:
+    """What identifies the file ``path`` reaches, or ``None`` when none is there."""
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def blocked_reason(
+    host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
+) -> str | None:
+    """Why ``art`` cannot be written at its ``mode`` path, ``--force`` or not.
+
+    ``None`` when it can. Two states block a write. A directory sits where the
+    file goes. Or the path reaches, through a link above it, the file of a
+    different artifact, so the write would replace that one.
+
+    The same artifact's copy for another harness is not a different artifact:
+    the two renders are the same bytes, so harness directories linked together
+    are one file written twice. Nor is a link at the path itself, which a write
+    replaces with a plain file and never follows.
+    """
+    path = artifact_path(host, art, mode, root, harness)
+    if path.is_symlink():
+        return None
+    if path.is_dir():
+        return "a directory, not a file"
+    here = _file_id(path)
+    if here is None:
+        return None
+    for other, other_harness in host.placements():
+        if other is art:
+            continue
+        twin = artifact_path(host, other, mode, root, other_harness)
+        if _file_id(twin) == here:
+            return f"the same file as {twin}, reached through a link"
+    return None
+
+
+def guard(
+    host: Host, root: Path, mode: Mode, *, force: bool, names: Sequence[str] = ()
+) -> None:
+    """Refuse the install if any target is foreign and ``force`` is off.
+
+    Two states are refused with ``force`` on as well, since it cannot help: a
+    directory where the file goes, and a target that is another artifact's file
+    reached through a link. Both are checked for every target before the first
+    write, so a forced install is never left half done by them.
+    """
+    for art, harness in host.placements(names):
+        path = artifact_path(host, art, mode, root, harness)
+        reason = blocked_reason(host, art, mode, root, harness)
+        if reason is not None:
+            raise ForeignArtifactError(path, reason, forceable=False)
     if force:
         return
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
         path = artifact_path(host, art, mode, root, harness)
         if occupied(path) and not is_generated(path, host):
             status, reason = classify(path, host, "", mode)
@@ -650,42 +856,65 @@ def guard(host: Host, root: Path, mode: Mode, *, force: bool) -> None:
 
 
 def write_artifact(
-    host: Host, art: Artifact, mode: Mode, root: Path, harness: Harness
+    host: Host,
+    art: Artifact,
+    mode: Mode,
+    root: Path,
+    harness: Harness,
+    *,
+    named: bool = False,
 ) -> Path:
     """Write ``art``'s render for ``mode``, creating parents as needed.
 
     A symlink at the target, dangling or not, is replaced with a plain file
     rather than written through, so a write can never reach outside the tree
-    it was aimed at.
+    it was aimed at. ``named`` writes the render of an install narrowed to named
+    skills, whose stamp records it.
     """
     path = artifact_path(host, art, mode, root, harness)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         path.unlink()
-    path.write_text(render(host, art, mode), encoding="utf-8")
+    path.write_text(render(host, art, mode, named=named), encoding="utf-8")
     return path
 
 
-def remove_stale_local(host: Host, root: Path) -> list[Path]:
+def remove_stale_local(
+    host: Host, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Drop per-repo copies that a fresh global install supersedes.
 
     Only runs after a global install, never removes anything the host did not
     generate, and never touches a path that coincides with the global one.
     The reverse cleanup is deliberately absent: a local install never deletes
     the global copy that serves every other repository.
+
+    Only a kind the harness loads from both bases is removed, the same line
+    :func:`stale_local` draws, so removal agrees with the check. A local copy
+    the global one shadows is inert, and may be a stub the repository carries
+    on purpose for clones with no global install, so it stays. So does a copy
+    of any kind whose stamp says a named install wrote it (:func:`is_carried`).
     """
     if root_is_home(root):
         return []
     removed: list[Path] = []
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
+        if not harness.both_load(art.kind):
+            continue
         local = artifact_path(host, art, "local", root, harness)
-        if is_generated(local, host):
+        # Reached through a link, the local path is the global file itself.
+        if same_file(local, artifact_path(host, art, "global", root, harness)):
+            continue
+        # A copy a named install wrote is one the repository carries.
+        if is_generated(local, host) and not is_carried(local, host):
             local.unlink()
             removed.append(local)
     return removed
 
 
-def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
+def remove_previous(
+    host: Host, mode: Mode, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Drop the stamped files at every artifact's previous names for ``mode``.
 
     The same test :func:`remove_stale_local` applies: only a plain file this
@@ -695,15 +924,18 @@ def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
     something is left as it is.
     """
     removed: list[Path] = []
-    current = {
+    current = [
         artifact_path(host, art, mode, root, harness)
         for art, harness in host.placements()
-    }
-    for art, harness in host.placements():
+    ]
+    for art, harness in host.placements(names):
         for _, path in previous_paths(host, art, mode, root, harness):
-            # Guarded by validate, but the cost of a second check is nothing
-            # next to deleting a file that was just written.
-            if path in current or not is_generated(path, host):
+            # Guarded by validate for names that match as written. On disk a
+            # previous name can still reach a current file, through a link or a
+            # volume that ignores case, and that file was just written.
+            if not is_generated(path, host) or any(
+                same_file(path, live) for live in current
+            ):
                 continue
             path.unlink()
             removed.append(path)
@@ -716,12 +948,25 @@ def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
 
 
 def install(
-    host: Host, root: Path, mode: Mode, *, force: bool = False
+    host: Host,
+    root: Path,
+    mode: Mode,
+    *,
+    force: bool = False,
+    names: Sequence[str] = (),
 ) -> InstallReport:
     """Write every artifact for ``mode`` and run the host's follow-up hook.
 
     After the artifacts: the declared lines go into their files under
     ``root``, and the stamped files at any previous names are removed.
+
+    ``names`` narrows the install to those skills and what they need, as
+    :meth:`Host.select <pkgskills.host.Host.select>` does. Everything the
+    install does is narrowed with it: the guard, the writes, and the removal of
+    stale and renamed copies. The declared lines and the follow-up hook set a
+    repository up for the host as a whole, so a narrowed install leaves them to
+    a full one. A name that is not one of the host's skills raises
+    ``ValueError`` before anything is written.
 
     Raises :class:`ForeignArtifactError` before writing anything when a target
     is not ours and ``force`` is off, and ``ValueError`` when ``mode`` is not
@@ -731,23 +976,36 @@ def install(
     global one.
     """
     require_mode(host, root, mode)
-    guard(host, root, mode, force=force)
+    names = tuple(names)
+    placements = host.placements(names)
+    guard(host, root, mode, force=force, names=names)
     # Resolved before the first write, since afterwards the fresh files always
     # read as the requested mode.
     previous = installed_mode(host, root)
+    # A named install marks what it writes as carried, except a file a full
+    # install already put there: repairing one stub of a full install by name
+    # must not turn it into a copy a later global install leaves behind.
     written = tuple(
-        write_artifact(host, art, mode, root, harness)
-        for art, harness in host.placements()
+        write_artifact(
+            host,
+            art,
+            mode,
+            root,
+            harness,
+            named=bool(names)
+            and not _is_full(artifact_path(host, art, mode, root, harness), host),
+        )
+        for art, harness in placements
     )
     removed: tuple[Path, ...] = ()
     shadowed: tuple[Path, ...] = ()
     if mode == "global":
-        removed = tuple(remove_stale_local(host, root))
+        removed = tuple(remove_stale_local(host, root, names=names))
     else:
-        shadowed = tuple(shadowed_skills(host, root))
-    lines = tuple(write_lines(host, root, force=force))
-    renamed = tuple(remove_previous(host, mode, root))
-    leftover = tuple(leftover_previous(host, mode, root))
+        shadowed = tuple(shadowed_skills(host, root, names=names))
+    lines = () if names else tuple(write_lines(host, root, force=force))
+    renamed = tuple(remove_previous(host, mode, root, names=names))
+    leftover = tuple(leftover_previous(host, mode, root, names=names))
     report = InstallReport(
         host,
         mode,
@@ -760,8 +1018,9 @@ def install(
         lines,
         renamed,
         leftover,
+        names,
     )
-    if host.after_install is not None:
+    if host.after_install is not None and not names:
         host.after_install(report)
     return report
 

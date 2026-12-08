@@ -2,6 +2,10 @@
 
 | # | Plan | Status | Concluded | PR |
 |---|---|---|---|---|
+| 020 | [Drop skills a repository no longer carries, and run a carried stub without the host](plans/020-carried-skill-lifecycle/plan.md) | draft | — | — |
+| 019 | [Harden install and check against aliased and odd paths](plans/019-install-path-hardening/plan.md) | done | 2026-12-07 21:12 PT | [#42](https://github.com/gitronald/pkgskills/pull/42) |
+| 018 | [Make a carried skill check and survive on its own](plans/018-carried-skills/plan.md) | done | 2026-12-07 21:01 PT | [#41](https://github.com/gitronald/pkgskills/pull/41) |
+| 017 | [Install a named subset of a host's skills](plans/017-install-by-name/plan.md) | done | 2026-12-07 19:27 PT | [#40](https://github.com/gitronald/pkgskills/pull/40) |
 | 016 | [Add a version column to the dispatcher's subcommand table](plans/016-subcommand-version-table/plan.md) | done | 2026-10-31 16:57 PT | [#29](https://github.com/gitronald/pkgskills/pull/29) |
 | 010 | [Move the provenance stamp into frontmatter](plans/010-frontmatter-provenance/plan.md) | done | 2026-10-31 16:51 PT | [#28](https://github.com/gitronald/pkgskills/pull/28) |
 | 012 | [Let a host declare its pre-adoption stamp as its own](plans/012-host-legacy-stamps/plan.md) | done | 2026-10-31 16:12 PT | [#27](https://github.com/gitronald/pkgskills/pull/27) |

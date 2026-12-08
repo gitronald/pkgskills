@@ -75,6 +75,11 @@ class Skill:
     frontmatter of its own. ``render_cli`` substitutes ``{cli}`` in the bodies
     when they are printed; left unset it follows
     :attr:`Host.render_cli`.
+
+    ``needs`` names the host's rules and agents this skill does not work
+    without. An install or a check that names the skill covers them too; see
+    :meth:`Host.select`. A bare install writes everything, so it matters only
+    to a host with skills a person may install one at a time.
     """
 
     name: str
@@ -82,6 +87,7 @@ class Skill:
     description: str | None = None
     render_cli: bool | None = None
     previous_names: tuple[str, ...] = ()
+    needs: tuple[str, ...] = ()
 
     @property
     def kind(self) -> Kind:
@@ -164,11 +170,17 @@ class Doc:
     ``name`` may contain ``/`` so a host can namespace its docs by the skill
     that owns them (``tidy/fields``). That is a convention for the host to
     keep, not a rule: nothing here splits on the separator.
+
+    ``skill`` names the host's skill whose body sends the reader here. The doc
+    is then printed with the command prefix that skill's own stub uses, which
+    matters only when the host's skills are not all installed in one place.
+    Left unset, the doc prints as the host as a whole resolves.
     """
 
     name: str
     source: str
     render_cli: bool | None = None
+    skill: str | None = None
 
 
 @dataclass(frozen=True)
@@ -385,9 +397,12 @@ class Host:
             parts = PurePosixPath(line.path).parts
             if not line.path or PurePosixPath(line.path).is_absolute() or ".." in parts:
                 raise ValueError(f"line {line.key!r}: path must be repo-relative")
-            if not line.key or len(line.key.split()) != 1:
+            # Padding or a leading `#` would write a line the reader never
+            # matches to this key, so every install would append it again.
+            if line.key.split() != [line.key] or line.key.startswith("#"):
                 raise ValueError(
-                    f"line in {line.path!r}: key must be one whitespace-free token"
+                    f"line in {line.path!r}: key must be one whitespace-free "
+                    "token that does not start with '#'"
                 )
             if not line.value.strip():
                 raise ValueError(f"line {line.key!r} in {line.path!r} has no value")
@@ -425,6 +440,26 @@ class Host:
                 raise ValueError(
                     f"doc {doc.name!r}: no such prompt {doc.source!r} in {self.prompts}"
                 )
+            if doc.skill is not None and doc.skill not in {
+                skill.name for skill in self.skills
+            }:
+                raise ValueError(
+                    f"doc {doc.name!r}: no skill named {doc.skill!r} on this host"
+                )
+        needable = [art.name for art in self.artifacts if not isinstance(art, Skill)]
+        for skill in self.skills:
+            for need in skill.needs:
+                if need not in needable:
+                    raise ValueError(
+                        f"skill {skill.name!r} needs {need!r}, which is not a "
+                        "rule or agent this host declares"
+                    )
+                # A need is a bare name, so it cannot say which of two it means.
+                if needable.count(need) > 1:
+                    raise ValueError(
+                        f"skill {skill.name!r} needs {need!r}, which names more "
+                        "than one rule or agent of this host"
+                    )
         for level in self.permissions:
             if level not in LEVELS:
                 raise ValueError(f"unknown permission level {level!r}")
@@ -498,8 +533,13 @@ class Host:
         """The command prefix generated text uses to call this host's CLI."""
         return self.cli if mode == "global" else f"{self.local_prefix} {self.cli}"
 
-    def install_command(self, mode: Mode, *, force: bool = False) -> str:
-        """The mode-correct ``install`` command, the one the stamp names."""
+    def install_command(
+        self, mode: Mode, *, force: bool = False, names: Sequence[str] = ()
+    ) -> str:
+        """The mode-correct ``install`` command, the one the stamp names.
+
+        ``names`` are the skills the command is narrowed to, after the options.
+        """
         parts = [self.invocation(mode), "install"]
         if mode == "local":
             parts.append("--local")
@@ -507,11 +547,11 @@ class Host:
             parts.append("--global")
         if force:
             parts.append("--force")
-        return " ".join(parts)
+        return " ".join([*parts, *names])
 
-    def check_command(self, mode: Mode) -> str:
+    def check_command(self, mode: Mode, *, names: Sequence[str] = ()) -> str:
         """The mode-correct ``install --check`` command."""
-        return f"{self.install_command(mode)} --check"
+        return " ".join([self.install_command(mode), "--check", *names])
 
     def skill_command(self, mode: Mode, subcommand: str | None = None) -> str:
         """The command that prints a skill body for ``mode``."""
@@ -560,11 +600,42 @@ class Host:
         """The harnesses that support ``kind``, in declared order."""
         return tuple(h for h in self.harnesses if h.supports(kind))
 
-    def placements(self) -> tuple[tuple[Artifact, Harness], ...]:
-        """Supported pairs in artifact order, then declared harness order."""
+    def select(self, names: Sequence[str] = ()) -> tuple[Artifact, ...]:
+        """The artifacts an install or check narrowed to ``names`` covers.
+
+        No names means every artifact. Otherwise each name is a skill's, and
+        the selection is those skills with the rules and agents they declare
+        in :attr:`Skill.needs`, in declared order. A subset is of skills,
+        never of a dispatcher's sources. Raises ``ValueError`` naming the
+        host's skills when a name is not one of them.
+        """
+        if not names:
+            return self.artifacts
+        known = {skill.name: skill for skill in self.skills}
+        unknown = [name for name in names if name not in known]
+        if unknown:
+            raise ValueError(
+                f"{self.dist} has no skill named {', '.join(map(repr, unknown))}; "
+                f"its skills: {', '.join(known) or 'none'}"
+            )
+        needed = {need for name in names for need in known[name].needs}
+        return tuple(
+            art
+            for art in self.artifacts
+            if (art.name in needed and not isinstance(art, Skill))
+            or (art.name in names and isinstance(art, Skill))
+        )
+
+    def placements(
+        self, names: Sequence[str] = ()
+    ) -> tuple[tuple[Artifact, Harness], ...]:
+        """Supported pairs in artifact order, then declared harness order.
+
+        ``names`` narrows the artifacts as :meth:`select` does.
+        """
         return tuple(
             (art, harness)
-            for art in self.artifacts
+            for art in self.select(names)
             for harness in self.harnesses_for(art.kind)
         )
 

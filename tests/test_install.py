@@ -298,8 +298,14 @@ def test_global_install_removes_stale_local_copies_but_not_foreign_ones(
     rule_local.write_text("hand edited, but keeps no stamp\n")
     report = inst.install(EXAMPLE, box.repo, "global")
     removed = set(report.removed)
+    # The global skill shadows the local stub under Claude Code, so it is inert
+    # and may be carried on purpose; under Codex both load, so it goes.
+    skill_local = inst.artifact_path(
+        EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CLAUDE_CODE
+    )
+    assert skill_local not in removed and skill_local.exists()
     assert (
-        inst.artifact_path(EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CLAUDE_CODE)
+        inst.artifact_path(EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CODEX)
         in removed
     )
     assert (
@@ -651,9 +657,9 @@ def test_a_line_is_read_once_per_write(
     reads: list[Path] = []
     real = inst.read_plain
 
-    def counting(target: Path) -> str | None:
+    def counting(target: Path, *, newline: str | None = None) -> str | None:
         reads.append(target)
-        return real(target)
+        return real(target, newline=newline)
 
     monkeypatch.setattr(inst, "read_plain", counting)
     # Absent, then present without the line, then drifted under force: the
@@ -823,8 +829,9 @@ def test_check_reports_missing_per_harness(box: Sandbox) -> None:
     assert [
         (r.harness, r.mode, r.path, r.status) for r in inst.check(SOLO, box.repo)
     ] == [
-        (CODEX, "global", box.home / ".agents/skills/use-solo/SKILL.md", "missing"),
+        # Judged beside the copy the other harness holds, not at the first mode.
         (CLAUDE_CODE, "local", path, "ok"),
+        (CODEX, "local", box.repo / ".agents/skills/use-solo/SKILL.md", "missing"),
     ]
 
 
@@ -836,8 +843,8 @@ def test_codex_leftover_is_stale_removed_and_never_shadowed(box: Sandbox) -> Non
     row = inst.check_artifact(SOLO, skill, "local", box.repo, CODEX)
     assert (row.harness, row.path, row.status) == (CODEX, codex, "stale")
     assert inst.shadowed_skills(SOLO, box.repo) == [claude]
-    assert inst.remove_stale_local(SOLO, box.repo) == [claude, codex]
-    assert not codex.exists()
+    assert inst.remove_stale_local(SOLO, box.repo) == [codex]
+    assert not codex.exists() and claude.exists()
 
 
 def test_local_codex_copy_is_not_stale_without_a_global_codex_copy(
