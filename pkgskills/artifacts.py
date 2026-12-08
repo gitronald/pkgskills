@@ -937,6 +937,20 @@ def remove_stale_local(
     return removed
 
 
+def _unlink(path: Path, *, with_dir: bool) -> None:
+    """Delete the file at ``path``, and with ``with_dir`` its directory if empty.
+
+    ``with_dir`` is for a skill's stub, whose directory goes with it when
+    nothing else is in it. A directory that still holds something is left.
+    """
+    path.unlink()
+    if with_dir:
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
+
+
 def remove_previous(
     host: Host, mode: Mode, root: Path, *, names: Sequence[str] = ()
 ) -> list[Path]:
@@ -962,13 +976,8 @@ def remove_previous(
                 same_file(path, live) for live in current
             ):
                 continue
-            path.unlink()
+            _unlink(path, with_dir=art.kind is Kind.SKILL)
             removed.append(path)
-            if art.kind is Kind.SKILL:
-                try:
-                    path.parent.rmdir()
-                except OSError:
-                    pass
     return removed
 
 
@@ -1142,33 +1151,21 @@ def uninstall(
         for m in location_modes(host, root)
         if m != mode or art not in going
     ]
-    targets = [
-        path
-        for art in going
-        for harness in host.harnesses_for(art.kind)
-        for path in (
-            artifact_path(host, art, mode, root, harness),
-            *(old for _, old in previous_paths(host, art, mode, root, harness)),
-        )
-    ]
-    current = {
-        artifact_path(host, art, mode, root, harness)
-        for art in going
-        for harness in host.harnesses_for(art.kind)
-    }
-    skill_dirs = {
-        path.parent
-        for art in going
-        if art.kind is Kind.SKILL
-        for harness in host.harnesses_for(art.kind)
-        for path in (
-            artifact_path(host, art, mode, root, harness),
-            *(old for _, old in previous_paths(host, art, mode, root, harness)),
-        )
-    }
+    # Each path that may go, once and in order: an artifact's file, then its
+    # previous names. The value says whether it is some artifact's current path.
+    targets: dict[Path, bool] = {}
+    skill_dirs: set[Path] = set()
+    for art in going:
+        for harness in host.harnesses_for(art.kind):
+            here = artifact_path(host, art, mode, root, harness)
+            olds = [old for _, old in previous_paths(host, art, mode, root, harness)]
+            for path in (here, *olds):
+                targets[path] = targets.get(path, False) or path == here
+                if art.kind is Kind.SKILL:
+                    skill_dirs.add(path.parent)
     removed: list[Path] = []
     left: list[tuple[Path, str]] = []
-    for path in dict.fromkeys(targets):
+    for path, is_current in targets.items():
         if not occupied(path):
             continue
         twin = next((keep for keep in staying if same_file(path, keep)), None)
@@ -1177,18 +1174,12 @@ def uninstall(
             continue
         if not is_generated(path, host):
             # An unstamped file at a previous name was never ours to report.
-            if path in current:
+            if is_current:
                 left.append((path, classify(path, host, "", mode)[1]))
             continue
         removed.append(path)
-        if dry_run:
-            continue
-        path.unlink()
-        if path.parent in skill_dirs:
-            try:
-                path.parent.rmdir()
-            except OSError:
-                pass
+        if not dry_run:
+            _unlink(path, with_dir=path.parent in skill_dirs)
     carried: list[Path] = []
     if names and mode == "local":
         for art in remaining:
