@@ -184,3 +184,4 @@ capability by raising its floor on this package and nothing else
   - Base: `dev` at `6d25d9a`
   - Worktree: `.worktrees/017-install-by-name`
   - PR: pending
+- **2026-12-07T19:20:57-08:00** — Decision 3 built: remove_stale_local skips a kind the harness shadows, so a global install leaves a local Claude Code skill stub in place and still removes local rules, agents, and Codex skills. Two tests changed to the new line; suite passes (550).

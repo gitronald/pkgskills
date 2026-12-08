@@ -673,11 +673,18 @@ def remove_stale_local(host: Host, root: Path) -> list[Path]:
     generate, and never touches a path that coincides with the global one.
     The reverse cleanup is deliberately absent: a local install never deletes
     the global copy that serves every other repository.
+
+    Only a kind the harness loads from both bases is removed, the same line
+    :func:`stale_local` draws, so removal agrees with the check. A local copy
+    the global one shadows is inert, and may be a stub the repository carries
+    on purpose for clones with no global install, so it stays.
     """
     if root_is_home(root):
         return []
     removed: list[Path] = []
     for art, harness in host.placements():
+        if not harness.both_load(art.kind):
+            continue
         local = artifact_path(host, art, "local", root, harness)
         if is_generated(local, host):
             local.unlink()
