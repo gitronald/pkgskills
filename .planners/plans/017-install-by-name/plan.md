@@ -106,6 +106,27 @@ Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
    global install never removes a local copy that is tracked by git; or it stops
    removing local copies at all and reports them, leaving the removal to the
    person. The second is the smaller change and never deletes a committed file
+
+   Revised 2026-12-07, after reading how this was decided before. The line between
+   a local copy that is a leftover and one kept on purpose has been drawn three
+   times, each time from what the harness does or what is on disk, never from a
+   declaration:
+   - Plan 002 (item 4) made a local copy beside a global install `stale` and gating
+     only for kinds the harness loads from both places (rules, agents), because that
+     copy is live in context. A skill was left as a note that does not gate: the
+     global one shadows it, so the local stub is inert
+   - Plan 008 met a local form kept on purpose under a global stub and could not
+     tell it from a stale one by content. It resyncs only on a real switch of mode
+   - Plan 014 fixed a global install that deleted stubs it had just written
+
+   So `check` already treats a shadowed local skill as `ok`, and `install` deletes
+   it all the same: `remove_stale_local` walks every placement, where `stale_local`
+   asks the harness first. Neither candidate above is the recommendation now. The
+   second would undo plan 002 for rules, where the leftover does harm. Recommended:
+   `remove_stale_local` removes only the kinds `stale_local` would call stale, the
+   ones loaded from both places, and leaves a shadowed kind alone. Removal then
+   agrees with the check, a carried skill stub survives a global install, and
+   nothing reads git or needs a declaration
 4. **Other artifact kinds.** Rules and declared lines are selected by the same
    means or always written. A rule that a repo-scoped skill depends on has to travel
    with it. Decide whether scope is a field on every `Artifact` or on `Skill` alone
