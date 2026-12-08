@@ -21,6 +21,7 @@ import typer
 
 from pkgskills import artifacts as install_mod
 from pkgskills import permissions as perms
+from pkgskills import project
 from pkgskills.harness import Kind
 from pkgskills.host import Agent, Artifact, Host, Mode, Rule
 from pkgskills.rendering import doc_body, render_copy, skill_body
@@ -168,6 +169,25 @@ def _leftover_note(path: Path, root: Path) -> str:
     return (
         f"note: {_relative(path, root)} sits at a name this host no longer "
         "installs under, but carries no stamp; remove it by hand if it is stale"
+    )
+
+
+def _unrequired_note(host: Host, root: Path, label: str) -> str | None:
+    """What to say where the repository does not require the host, if it does not.
+
+    A local stub calls the host through ``uv run``, which a clone can only
+    answer from the repository's own environment. An install says it as a
+    ``warning``, a check as a ``note`` that does not fail it: the files are as
+    the host wrote them, and whether the host is installed some other way on
+    every machine that matters is not something either can see.
+    """
+    reason = project.unrequired_reason(host, root)
+    if reason is None:
+        return None
+    return (
+        f"{label}: this repository does not require {host.dist} ({reason}), so "
+        f"`{host.invocation('local')}` fails in a clone where {host.dist} is not "
+        f"installed some other way; add {host.dist} to the repository's dependencies"
     )
 
 
@@ -407,6 +427,14 @@ def run_check(
     ]
     for path in leftover:
         _err(_leftover_note(path, root))
+    # Only where a local copy is in place: a repository served by a global
+    # install calls the host bare, and one with nothing installed has no stub.
+    if any(
+        row.mode == "local" and row.status not in ("missing", "stale") for row in rows
+    ):
+        unrequired = _unrequired_note(host, root, "note")
+        if unrequired:
+            _err(unrequired)
     bad = [row for row in rows if not row.ok]
     # A stale row is not repaired by rewriting the file — the file is the
     # problem. Point at the removal instead of the reinstall that recreates it.
@@ -487,6 +515,10 @@ def run_install(
             "Keep the stub if the repository carries it for clones with no "
             "global install; remove it otherwise"
         )
+    if mode == "local":
+        unrequired = _unrequired_note(host, root, "warning")
+        if unrequired:
+            _err(unrequired)
 
 
 def _requested_mode(host: Host, local: bool | None) -> Mode:
