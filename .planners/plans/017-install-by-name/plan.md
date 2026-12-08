@@ -1,0 +1,127 @@
+---
+id: 17
+slug: install-by-name
+status: draft
+branch:
+created: 2026-12-07T18:17:54-08:00
+concluded:
+pr:
+---
+
+# Install a named subset of a host's skills
+
+## Plan
+
+### Goal
+
+`<cli> install` writes every artifact a host ships, in the mode asked for. A host
+whose skills do not all belong in the same place has no way to say so, and neither
+does the person running the install. Let an install, and the check that follows it,
+cover a named subset of a host's skills, so one skill can be carried by a repository
+without the rest.
+
+### What prompted it
+
+`repotemplates` ships four skills. Three act on other repositories, so a global
+install suits them. The fourth, `setup-symlinks`, acts on the repository it is run in
+and is meant to be committed there, so anyone who clones the repository can use it.
+`repotemplates install --local` writes all four stubs into that repository. Its plan
+020 (item 2) asks whether the install should take a skill name, and the answer has to
+come from here: `repotemplates install` is the command `pkgskills.register` mounts.
+
+Any host with a mix of repo-scoped and machine-scoped skills has the same gap.
+
+### What is there today (0.6.5a0)
+
+- `artifacts.install(host, root, mode)` writes `host.placements()`, every artifact
+  for every harness. There is no selection
+- The registered command in `cli.py` takes `--local/--global`, `--check`, and
+  `--force`, and no name
+- `artifacts.check` walks `host.artifacts`. An artifact present at neither location
+  reports `missing`, so a repository that carried one skill of four would fail
+  `--check` on the other three
+- `Host.modes` is the host's, not a skill's. `Skill` has `name` and `sources` and no
+  scope of its own
+- Two behaviours work against a stub a repository carries on purpose, on a machine
+  that also has the host installed globally:
+  - `remove_stale_local` runs after every global install and deletes each local copy
+    the host generated under the current root. Running `<cli> install` inside such a
+    repository removes its committed stub
+  - `shadowed_skills` reports the local stub as inert, since the global skill of the
+    same name wins under Claude Code's precedence. That is true and harmless when the
+    two say the same thing, and the report reads as a fault
+- `Host.local_prefix` (default `uv run`) already lets a host choose how a local stub
+  calls its CLI. It is one value for the host, so it is not part of this plan. A host
+  that wants a local stub to run where the package is not a dependency sets it
+
+### Decisions
+
+1. **How a subset is named.** Three candidates:
+   - **A name on the command**: `<cli> install --local --skill <name>`, repeatable.
+     Simple, and the person decides. The selection is not recorded anywhere, so
+     `--check` cannot tell a skill left out on purpose from one that is missing
+   - **A scope on the skill, declared by the host**: `Skill(..., modes=("local",))`,
+     defaulting to the host's modes. `install --local` then writes only the skills
+     that have a local mode, and `check` expects only those there. No flag and nothing
+     to record, and the host's author, who knows which skills are repo-scoped, decides
+     once. It cannot express a repository that wants one of several local-capable
+     skills
+   - **Both**: the declared scope sets what each mode covers, and a name narrows it
+     further for one run
+
+   Recommended: the declared scope first, since it fixes `check` with no new state,
+   and the name on the command only if a host turns up that needs it. To be settled
+   with the owner before step 2
+2. **What `check` expects after a subset install.** With a declared scope, each
+   artifact is judged only at the locations its own modes name. With a name on the
+   command and no record, the candidates are a `--skill` on `--check` as well, or a
+   local check that judges only what is present. The second hides a stub that was
+   deleted by mistake
+3. **A carried stub on a machine with a global install.** A global install must not
+   delete a local stub the host says belongs in the repository, and `check` must not
+   call it stale or report it as a fault when it is shadowed. With a declared scope
+   this follows: a skill whose modes include `local` is exempt from
+   `remove_stale_local`, and a shadowed copy that matches its render is `ok`.
+   Whether a skill may be both global and local at once (installed globally for its
+   author, carried by a repository for everyone else) is the case to design for,
+   since that is the one that prompted this
+4. **Other artifact kinds.** Rules and declared lines are selected by the same
+   means or always written. A rule that a repo-scoped skill depends on has to travel
+   with it. Decide whether scope is a field on every `Artifact` or on `Skill` alone
+5. **Dispatcher skills.** A dispatcher's sources are subcommands of one skill and
+   install as one stub. A subset is of skills, never of a skill's sources
+
+### Out of scope
+
+- How a local stub calls the CLI (`local_prefix`), which a host already controls
+- Installing one host's skills from another host's command
+- Removing a skill that was installed and is no longer wanted, beyond what the
+  existing stale and previous-name handling does
+
+### Implementation order
+
+1. Settle decisions 1 to 4 with the owner, and record the answers here
+2. `host.py`: the scope field, its validation against `Host.modes`, and
+   `placements()` taking a mode
+3. `artifacts.py`: `install`, `guard`, `check`, `remove_stale_local`,
+   `shadowed_skills`, and `installed_mode` read the scope. `installed_mode` decides
+   the prefix printed bodies use, so a repository carrying one local stub beside a
+   global install must still resolve the way its stubs were rendered
+4. `cli.py`: the `--skill` option, if decision 1 keeps it, with an unknown name
+   refused before anything is written
+5. Tests: a host with one local-capable skill of several, for install, check, a
+   global install run inside a repository that carries the stub, and the shadowed
+   case
+6. Docs: the README's host guide and the changelog under `[Unreleased]`
+7. After release, `repotemplates` declares `setup-symlinks` repo-scoped and raises
+   its floor. That step is its plan 020's, not this one's
+
+### Risks
+
+- **A default that changes what existing hosts install.** The scope defaults to the
+  host's modes, so a host that declares nothing installs exactly what it does today.
+  A test pins that
+- **`check` going quiet.** Narrowing what is expected at a location can hide a real
+  gap. Each narrowing in decision 2 names the case it stops reporting
+- **Several hosts depend on this package.** The change ships as a minor release, and
+  each host takes it on its own schedule
