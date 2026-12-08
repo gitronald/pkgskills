@@ -124,6 +124,10 @@ class InstallReport:
 
     ``renamed`` lists the stamped files removed from an artifact's previous
     names; ``leftover`` lists the unstamped files found there and left alone.
+
+    ``names`` are the skills the install was narrowed to, empty for a full one.
+    A narrowed install writes no lines and runs no hook, so a hook never sees a
+    report with names; they are here for a caller that narrates the report.
     """
 
     host: Host
@@ -137,6 +141,7 @@ class InstallReport:
     lines: tuple[LineWrite, ...] = field(default_factory=tuple)
     renamed: tuple[Path, ...] = field(default_factory=tuple)
     leftover: tuple[Path, ...] = field(default_factory=tuple)
+    names: tuple[str, ...] = field(default_factory=tuple)
 
 
 # -- locations ---------------------------------------------------------------
@@ -358,8 +363,15 @@ def check_artifact(
     return Check(art, mode, harness, path, status, reason)
 
 
-def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
-    """Drift for every artifact.
+def check(
+    host: Host, root: Path, mode: Mode | None = None, *, names: Sequence[str] = ()
+) -> list[Check]:
+    """Drift for every artifact, or for the ones ``names`` selects.
+
+    ``names`` narrows the run as :meth:`Host.select <pkgskills.host.Host.select>`
+    does, so a repository that carries one skill of several checks it by name
+    and is not told the rest are missing. Raises ``ValueError`` for a name that
+    is not one of the host's skills.
 
     With ``mode`` given, each artifact is judged at that one location. Without
     it, every occupied location the host supports is judged, in the host's
@@ -374,7 +386,7 @@ def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
     installed = installed_mode(host, root)
     modes = (mode,) if mode is not None else location_modes(host, root)
     results: list[Check] = []
-    for art in host.artifacts:
+    for art in host.select(names):
         harnesses = host.harnesses_for(art.kind)
         locations = {
             harness.name: [
@@ -413,7 +425,9 @@ def check(host: Host, root: Path, mode: Mode | None = None) -> list[Check]:
     return results
 
 
-def leftover_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
+def leftover_previous(
+    host: Host, mode: Mode, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Unstamped files sitting at an artifact's previous names for ``mode``.
 
     Never removed, since nothing says they are ours; surfaced so the user can
@@ -421,7 +435,7 @@ def leftover_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
     path is not a leftover rule that will be auto-loaded.
     """
     found: list[Path] = []
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
         for _, path in previous_paths(host, art, mode, root, harness):
             text = read_plain(path)
             if text is not None and not is_stamped(text, host):
@@ -611,18 +625,21 @@ def stale_local(
     return occupied(glob) and not root_is_home(root)
 
 
-def shadowed_skills(host: Host, root: Path) -> list[Path]:
+def shadowed_skills(host: Host, root: Path, *, names: Sequence[str] = ()) -> list[Path]:
     """Local skill stubs that a global copy of the same skill shadows.
 
     Under Claude Code's precedence the global skill wins, so a per-repo stub
     with the same name is inert. Empty when the repo root is ``$HOME``, where
     the two paths coincide and there is really only one file, and empty for a
     host with no global mode, which never puts a stub there to shadow with.
+    ``names`` narrows the skills looked at.
     """
     if not host.supports_mode("global") or root_is_home(root):
         return []
     out: list[Path] = []
-    for skill in host.skills:
+    for skill in host.select(names):
+        if not isinstance(skill, Skill):
+            continue
         for harness in host.harnesses_for(skill.kind):
             if not harness.shadows(skill.kind):
                 continue
@@ -636,11 +653,13 @@ def shadowed_skills(host: Host, root: Path) -> list[Path]:
 # -- writing -----------------------------------------------------------------
 
 
-def guard(host: Host, root: Path, mode: Mode, *, force: bool) -> None:
+def guard(
+    host: Host, root: Path, mode: Mode, *, force: bool, names: Sequence[str] = ()
+) -> None:
     """Refuse the install if any target is foreign and ``force`` is off."""
     if force:
         return
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
         path = artifact_path(host, art, mode, root, harness)
         if occupied(path) and not is_generated(path, host):
             status, reason = classify(path, host, "", mode)
@@ -666,18 +685,27 @@ def write_artifact(
     return path
 
 
-def remove_stale_local(host: Host, root: Path) -> list[Path]:
+def remove_stale_local(
+    host: Host, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Drop per-repo copies that a fresh global install supersedes.
 
     Only runs after a global install, never removes anything the host did not
     generate, and never touches a path that coincides with the global one.
     The reverse cleanup is deliberately absent: a local install never deletes
     the global copy that serves every other repository.
+
+    Only a kind the harness loads from both bases is removed, the same line
+    :func:`stale_local` draws, so removal agrees with the check. A local copy
+    the global one shadows is inert, and may be a stub the repository carries
+    on purpose for clones with no global install, so it stays.
     """
     if root_is_home(root):
         return []
     removed: list[Path] = []
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
+        if not harness.both_load(art.kind):
+            continue
         local = artifact_path(host, art, "local", root, harness)
         if is_generated(local, host):
             local.unlink()
@@ -685,7 +713,9 @@ def remove_stale_local(host: Host, root: Path) -> list[Path]:
     return removed
 
 
-def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
+def remove_previous(
+    host: Host, mode: Mode, root: Path, *, names: Sequence[str] = ()
+) -> list[Path]:
     """Drop the stamped files at every artifact's previous names for ``mode``.
 
     The same test :func:`remove_stale_local` applies: only a plain file this
@@ -699,7 +729,7 @@ def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
         artifact_path(host, art, mode, root, harness)
         for art, harness in host.placements()
     }
-    for art, harness in host.placements():
+    for art, harness in host.placements(names):
         for _, path in previous_paths(host, art, mode, root, harness):
             # Guarded by validate, but the cost of a second check is nothing
             # next to deleting a file that was just written.
@@ -716,12 +746,25 @@ def remove_previous(host: Host, mode: Mode, root: Path) -> list[Path]:
 
 
 def install(
-    host: Host, root: Path, mode: Mode, *, force: bool = False
+    host: Host,
+    root: Path,
+    mode: Mode,
+    *,
+    force: bool = False,
+    names: Sequence[str] = (),
 ) -> InstallReport:
     """Write every artifact for ``mode`` and run the host's follow-up hook.
 
     After the artifacts: the declared lines go into their files under
     ``root``, and the stamped files at any previous names are removed.
+
+    ``names`` narrows the install to those skills and what they need, as
+    :meth:`Host.select <pkgskills.host.Host.select>` does. Everything the
+    install does is narrowed with it: the guard, the writes, and the removal of
+    stale and renamed copies. The declared lines and the follow-up hook set a
+    repository up for the host as a whole, so a narrowed install leaves them to
+    a full one. A name that is not one of the host's skills raises
+    ``ValueError`` before anything is written.
 
     Raises :class:`ForeignArtifactError` before writing anything when a target
     is not ours and ``force`` is off, and ``ValueError`` when ``mode`` is not
@@ -731,23 +774,24 @@ def install(
     global one.
     """
     require_mode(host, root, mode)
-    guard(host, root, mode, force=force)
+    names = tuple(names)
+    placements = host.placements(names)
+    guard(host, root, mode, force=force, names=names)
     # Resolved before the first write, since afterwards the fresh files always
     # read as the requested mode.
     previous = installed_mode(host, root)
     written = tuple(
-        write_artifact(host, art, mode, root, harness)
-        for art, harness in host.placements()
+        write_artifact(host, art, mode, root, harness) for art, harness in placements
     )
     removed: tuple[Path, ...] = ()
     shadowed: tuple[Path, ...] = ()
     if mode == "global":
-        removed = tuple(remove_stale_local(host, root))
+        removed = tuple(remove_stale_local(host, root, names=names))
     else:
-        shadowed = tuple(shadowed_skills(host, root))
-    lines = tuple(write_lines(host, root, force=force))
-    renamed = tuple(remove_previous(host, mode, root))
-    leftover = tuple(leftover_previous(host, mode, root))
+        shadowed = tuple(shadowed_skills(host, root, names=names))
+    lines = () if names else tuple(write_lines(host, root, force=force))
+    renamed = tuple(remove_previous(host, mode, root, names=names))
+    leftover = tuple(leftover_previous(host, mode, root, names=names))
     report = InstallReport(
         host,
         mode,
@@ -760,8 +804,9 @@ def install(
         lines,
         renamed,
         leftover,
+        names,
     )
-    if host.after_install is not None:
+    if host.after_install is not None and not names:
         host.after_install(report)
     return report
 

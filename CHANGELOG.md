@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `<cli> install [SKILL]...`: an install, and `--check`, can be narrowed to named
+  skills, so a repository can carry one skill of several. With no name both cover
+  everything, as before. An unknown name is refused before anything is written.
+  `install`, `check`, `guard`, `shadowed_skills`, `remove_stale_local`,
+  `remove_previous`, and `leftover_previous` take `names`, and so do
+  `Host.placements`, `Host.install_command`, and `Host.check_command`.
+- `Skill.needs` names the rules and agents a skill does not work without. A named
+  install or check covers them too. `Host.select(names)` returns the selection.
+- `InstallReport.names`: the skills an install was narrowed to.
+- A check with no name that finds some skills and not others prints the named
+  check to run instead. It still fails.
+
+### Changed
+
+- A global install no longer removes a local skill stub under Claude Code, where the
+  global skill shadows it and the local one is inert. It still removes local copies
+  of the kinds a harness loads from both places (rules, agents, Codex skills), which
+  is the line `--check` already drew for `stale`.
+- A named install writes no declared lines and does not call `after_install`.
+
 ## [0.6.4] - 2026-11-13
 
 ### Changed

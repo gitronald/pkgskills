@@ -298,8 +298,14 @@ def test_global_install_removes_stale_local_copies_but_not_foreign_ones(
     rule_local.write_text("hand edited, but keeps no stamp\n")
     report = inst.install(EXAMPLE, box.repo, "global")
     removed = set(report.removed)
+    # The global skill shadows the local stub under Claude Code, so it is inert
+    # and may be carried on purpose; under Codex both load, so it goes.
+    skill_local = inst.artifact_path(
+        EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CLAUDE_CODE
+    )
+    assert skill_local not in removed and skill_local.exists()
     assert (
-        inst.artifact_path(EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CLAUDE_CODE)
+        inst.artifact_path(EXAMPLE, EXAMPLE.skills[0], "local", box.repo, CODEX)
         in removed
     )
     assert (
@@ -836,8 +842,8 @@ def test_codex_leftover_is_stale_removed_and_never_shadowed(box: Sandbox) -> Non
     row = inst.check_artifact(SOLO, skill, "local", box.repo, CODEX)
     assert (row.harness, row.path, row.status) == (CODEX, codex, "stale")
     assert inst.shadowed_skills(SOLO, box.repo) == [claude]
-    assert inst.remove_stale_local(SOLO, box.repo) == [claude, codex]
-    assert not codex.exists()
+    assert inst.remove_stale_local(SOLO, box.repo) == [codex]
+    assert not codex.exists() and claude.exists()
 
 
 def test_local_codex_copy_is_not_stale_without_a_global_codex_copy(
