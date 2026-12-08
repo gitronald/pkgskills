@@ -120,3 +120,8 @@ Log as not real.
   - Not verified: a volume that ignores case. The test stands a link in for it, which exercises the same comparison.
 - **2026-12-07T21:06:26-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/42
 - **2026-12-07T21:06:28-08:00** — Implemented: 2 commits ahead of `dev`.
+- **2026-12-07T21:12:14-08:00** — Close gate: a full review of the branch's diff by a second reader, posted to the PR.
+  - Review follow-up: five findings, all actioned with tests. The one that mattered was a regression in this branch: the guard refused a target that was the same file as the same artifact's copy for another harness, so linked harness directories could install once and never again. It now compares against other artifacts only.
+  - Also fixed: the check's hints now use the guard's own test, so no `repair:` is printed for an install that would be refused; a `blocked:` line names the forced install beside a foreign file; an appended line takes the ending of the file's last line; the guard reads one file identity per path.
+  - Checks at the tip: ruff, format, pyrefly, and the suite (619 passed).
+  - Not verified: a volume that ignores case, Windows, and timing on a network mount.
