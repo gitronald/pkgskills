@@ -391,9 +391,12 @@ class Host:
             parts = PurePosixPath(line.path).parts
             if not line.path or PurePosixPath(line.path).is_absolute() or ".." in parts:
                 raise ValueError(f"line {line.key!r}: path must be repo-relative")
-            if not line.key or len(line.key.split()) != 1:
+            # Padding or a leading `#` would write a line the reader never
+            # matches to this key, so every install would append it again.
+            if line.key.split() != [line.key] or line.key.startswith("#"):
                 raise ValueError(
-                    f"line in {line.path!r}: key must be one whitespace-free token"
+                    f"line in {line.path!r}: key must be one whitespace-free "
+                    "token that does not start with '#'"
                 )
             if not line.value.strip():
                 raise ValueError(f"line {line.key!r} in {line.path!r} has no value")

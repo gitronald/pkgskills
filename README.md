@@ -350,7 +350,13 @@ content did not change. What sits at the path decides the verdict:
 `install` refuses to touch a foreign file without `--force`, and it checks
 every target before writing the first one, so a refused rule never leaves a
 half-installed skill behind. With `--force`, a symlink is replaced by a plain
-file rather than written through. A fresh global install removes the per-repo
+file rather than written through. Two states are refused even with `--force`,
+before anything is written: a directory where a file goes, and a target that is
+another artifact's file reached through a link. `--check` answers the first with
+a `blocked:` line naming the directory to remove. Two paths that reach one file
+(a repository directory linked to the global one, or names that differ only by
+case on a volume that ignores it) count as one file: it is checked once and
+never removed as a second copy. A fresh global install removes the per-repo
 copies the host generated earlier of the kinds a harness loads from both places
 (rules, agents, Codex skills). It leaves a Claude Code skill stub, which the
 global one shadows, and any copy a named install wrote. A local install never deletes the global copy that serves

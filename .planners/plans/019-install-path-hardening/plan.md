@@ -110,3 +110,11 @@ Log as not real.
   - Base: `dev` at `6f68eca`
   - Worktree: `.worktrees/019-install-path-hardening`
   - PR: pending
+- **2026-12-07T21:06:20-08:00** — All ten findings reproduced as failing tests, then fixed. None was closed as not real.
+  - `same_file` is the shared test: two paths that both exist and are one file on disk. Removal of stale and renamed copies, the check's rows, the shadow and loads-beside notes, and the guard all ask it.
+  - The guard refuses, with or without force and before any write, a directory at a target and a target that is another artifact's file. `ForeignArtifactError` carries `forceable`, and the check prints `blocked:` for a directory.
+  - Finding 2 was fixed at removal and at the check, not at validation: a host may rename a skill by case alone, which is a real rename on a volume that keeps case.
+  - Finding 3: `installed_mode` and `stale_local` ask for a file at the global path. The check's rows still show whatever is there.
+  - Finding 8 changes one pinned result: a copy missing for one harness is judged where the other harness holds its own.
+  - One real host was run with a repository rules directory linked to the home's, the layout that deleted its rules before: the global install kept both and the check read ok.
+  - Not verified: a volume that ignores case. The test stands a link in for it, which exercises the same comparison.

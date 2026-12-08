@@ -657,9 +657,9 @@ def test_a_line_is_read_once_per_write(
     reads: list[Path] = []
     real = inst.read_plain
 
-    def counting(target: Path) -> str | None:
+    def counting(target: Path, *, newline: str | None = None) -> str | None:
         reads.append(target)
-        return real(target)
+        return real(target, newline=newline)
 
     monkeypatch.setattr(inst, "read_plain", counting)
     # Absent, then present without the line, then drifted under force: the
@@ -829,8 +829,9 @@ def test_check_reports_missing_per_harness(box: Sandbox) -> None:
     assert [
         (r.harness, r.mode, r.path, r.status) for r in inst.check(SOLO, box.repo)
     ] == [
-        (CODEX, "global", box.home / ".agents/skills/use-solo/SKILL.md", "missing"),
+        # Judged beside the copy the other harness holds, not at the first mode.
         (CLAUDE_CODE, "local", path, "ok"),
+        (CODEX, "local", box.repo / ".agents/skills/use-solo/SKILL.md", "missing"),
     ]
 
 
