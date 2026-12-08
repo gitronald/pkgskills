@@ -2,6 +2,7 @@
 
 | # | Plan | Status | Concluded | PR |
 |---|---|---|---|---|
+| 020 | [Drop skills a repository no longer carries, and run a carried stub without the host](plans/020-carried-skill-lifecycle/plan.md) | draft | — | — |
 | 019 | [Harden install and check against aliased and odd paths](plans/019-install-path-hardening/plan.md) | done | 2026-12-07 21:12 PT | [#42](https://github.com/gitronald/pkgskills/pull/42) |
 | 018 | [Make a carried skill check and survive on its own](plans/018-carried-skills/plan.md) | done | 2026-12-07 21:01 PT | [#41](https://github.com/gitronald/pkgskills/pull/41) |
 | 017 | [Install a named subset of a host's skills](plans/017-install-by-name/plan.md) | done | 2026-12-07 19:27 PT | [#40](https://github.com/gitronald/pkgskills/pull/40) |
