@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `pyproject.toml`, parsed and with names normalized. Only for a host on the default
   `uv run` prefix. `pkgskills.project.unrequired_reason` is the test.
 
+## [0.7.1] - 2026-12-07
+
 ### Changed
 
 - The commands a named install prints and renders put the skill names right
