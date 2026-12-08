@@ -1,10 +1,10 @@
 ---
 id: 17
 slug: install-by-name
-status: implemented
+status: done
 branch: feature/017-install-by-name
 created: 2026-12-07T18:17:54-08:00
-concluded:
+concluded: 2026-12-07T19:27:48-08:00
 pr: https://github.com/gitronald/pkgskills/pull/40
 ---
 
@@ -211,3 +211,22 @@ capability by raising its floor on this package and nothing else
   - Checks on the branch tip: ruff check, ruff format --check, pyrefly, and the suite (574 passed, coverage 99.09%).
   - Diff skim against the base: no debug lines, no machine paths, no stray plan edits.
   - Still open for that review: whether a named install should skip the declared lines and after_install, and a named check the lines and extra_checks. No host has run against this build; only the fixture hosts have.
+
+## Retrospective
+
+- The plan recommended a scope declared on each skill and shipped the opposite: a
+  name on the command and nothing declared. Three of the four decisions were
+  settled by the owner before or during the work, and each recommendation was
+  kept beside its answer, which made the reversals cheap to follow
+- Decision 3 was answered by reading plans 002, 008, and 014. The line between a
+  leftover and a kept copy had already been drawn by harness behaviour, and
+  `remove_stale_local` was the one place that did not follow it. Reading the
+  earlier plans first would have saved two rounds of candidates
+- Decision 4 ended as an optional `Skill.needs`, the one declaration in a design
+  that otherwise has none. It is cheap because a host that declares nothing
+  behaves as before, and no surveyed host needs it today
+- One choice was made in implementation and not asked: a named install writes no
+  declared lines and runs no `after_install`. It goes to the review of the base
+  that follows this close
+- Next time, run one real host against the branch before closing. The fixtures
+  cover the behaviour and not a host's own hooks
