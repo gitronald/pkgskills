@@ -163,3 +163,8 @@ none are settled here so the work can start. Each is open to change at review:
   - Not verified: whether a carried stub runs in a fresh clone on a machine where the host is neither a dependency nor installed as a tool. The stub calls the host through the local prefix, which needs one of the two.
   - Decision 7 (dropping skills) is not done here, as settled.
 - **2026-12-07T20:56:45-08:00** — Implemented: 3 commits ahead of `dev`.
+- **2026-12-07T21:01:30-08:00** — Close gate: a full review of the branch's diff by a second reader, posted to the PR.
+  - Review follow-up: three findings, all in the cross-host check. Two fixed with tests: it narrowed whenever a carried file existed, which hid a missing rule or line once every skill was installed, and it read carried files at the local path only, so a named global install failed everywhere but the home directory. It now narrows only while some skill is installed nowhere, and reads every location.
+  - Conscious no-op: a named check's repair names the skill, and a named install marks what it writes as carried, so repairing a full-install stub that way makes it a carried one until the next full install.
+  - Checked and clean: full-install renders are byte-identical to the base for every fixture artifact and mode; the scope key is read only from a whole current stamp for the same host.
+  - Checks at the tip: ruff, format, pyrefly, and the suite (592 passed).
