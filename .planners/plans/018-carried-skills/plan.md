@@ -5,7 +5,7 @@ status: active
 branch: feature/018-carried-skills
 created: 2026-12-07T20:19:26-08:00
 concluded:
-pr:
+pr: https://github.com/gitronald/pkgskills/pull/41
 ---
 
 # Make a carried skill check and survive on its own
@@ -156,3 +156,4 @@ none are settled here so the work can start. Each is open to change at review:
   - `installed_mode` and `printing_mode` take the artifact being printed. `skill`, `rule`, and `agent` pass it. `doc` does not: a doc belongs to no one skill, so it still resolves as the host does.
   - `pkgskills check` judges the skills present at some location when the repository holds a carried copy.
   - A consequence worth knowing: a named install over a full local install turns that stub into a carried one, and a full install turns it back.
+- **2026-12-07T20:55:56-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/41
