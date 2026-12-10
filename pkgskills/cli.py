@@ -888,16 +888,25 @@ NO_HOSTS = f"no hosts registered under the {ENTRY_POINT_GROUP} entry-point group
 pkgskills_app = typer.Typer(help="Cross-host view of installed prompt packages.")
 
 
+def _version_callback(value: bool) -> None:
+    """Print `pkgskills X.Y.Z` and exit, before anything else is read."""
+    if value:
+        typer.echo(f"pkgskills {pkgskills_version()}")
+        raise typer.Exit()
+
+
 @pkgskills_app.callback(invoke_without_command=True)
 def _root(
     ctx: typer.Context,
     version: bool = typer.Option(
-        False, "--version", help="Print the pkgskills version."
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the installed pkgskills version and exit.",
     ),
 ) -> None:
-    if version:
-        typer.echo(f"pkgskills {pkgskills_version()}")
-        raise typer.Exit()
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `pkgskills -V` is the short form of `--version`, which now answers before any other option or command is read.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
