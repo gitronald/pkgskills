@@ -1,7 +1,7 @@
 ---
 id: 21
 slug: shared-fragments
-status: active
+status: implemented
 branch: feature/021-shared-fragments
 created: 2026-12-16T08:30:41-08:00
 concluded:
@@ -111,3 +111,4 @@ The two are complements, and the README should say when to use each:
   - PR: pending
 - **2026-12-29T14:11:51-08:00** — Settled step 1. (1) Always on, with no host flag: a search of the current hosts' prompts found no body holding the literal text. (2) One level: a fragment with an include of its own is refused. (3) The `{{include <path>}}` form, which a downstream host has used before. Errors are `SpecError`, so every broken include in a body is reported at once with its file and line, and the printing commands exit 1 with that report instead of a traceback. A spaced `{{ include path }}` is refused too, since it would otherwise print raw. Beyond the plan: `prompt_commands` and `assert_prompt_commands` now read included fragments, because a command moved from a doc into a fragment would otherwise stop being checked.
 - **2026-12-29T14:11:59-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/51
+- **2026-12-29T14:13:22-08:00** — Implemented: 3 commits ahead of `dev`.
