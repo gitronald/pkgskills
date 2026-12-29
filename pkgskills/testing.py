@@ -27,9 +27,12 @@ from typing import TYPE_CHECKING
 
 from pkgskills.harness import Kind
 from pkgskills.host import CLI_TOKEN, Host, Skill
-from pkgskills.spec import SPEC, VALIDATOR, report
+from pkgskills.rendering import include_path, read_prompt
+from pkgskills.spec import SPEC, VALIDATOR, SpecError, Violation, report
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import pytest
     import typer
 
@@ -151,6 +154,22 @@ def _sources(host: Host) -> list[str]:
     return out
 
 
+def _lines(host: Host, source: str) -> Iterator[tuple[str, int, str]]:
+    """``source``'s lines as ``(file, line number, text)``, fragments in place.
+
+    A fragment's lines keep its own path and numbering, since that is the file
+    to fix. An include that does not resolve stays as written:
+    :func:`assert_includes_resolve` is what reports it.
+    """
+    for lineno, line in enumerate(host.read(source).splitlines(), start=1):
+        fragment = include_path(line)
+        if fragment is None or not host.has_source(fragment):
+            yield source, lineno, line
+            continue
+        for number, text in enumerate(host.read(fragment).splitlines(), start=1):
+            yield fragment, number, text
+
+
 def _after_token(text: str) -> list[str]:
     """The remainder of ``text`` after each ``{cli}`` it contains."""
     out: list[str] = []
@@ -182,12 +201,14 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
 
     Scanning is by declaration, not by ``render_cli``: a body that carries the
     token without opting into substitution has a problem of its own, and one
-    that opts in has its commands checked either way.
+    that opts in has its commands checked either way. A shared fragment is
+    scanned where it is included, and a mention in one is listed once, under the
+    fragment's own path, however many prompts include it.
     """
     found: list[PromptCommand] = []
     for source in _sources(host):
         fenced = False
-        for lineno, line in enumerate(host.read(source).splitlines(), start=1):
+        for origin, lineno, line in _lines(host, source):
             if line.lstrip().startswith(_FENCE):
                 fenced = not fenced
                 continue
@@ -196,11 +217,11 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
                 if mention is None:
                     continue
                 tokens, argument = mention
-                found.append(
-                    PromptCommand(
-                        source=source, line=lineno, tokens=tokens, argument=argument
-                    )
+                command = PromptCommand(
+                    source=origin, line=lineno, tokens=tokens, argument=argument
                 )
+                if origin == source or command not in found:
+                    found.append(command)
     return found
 
 
@@ -263,6 +284,30 @@ def assert_spec_conformant(host: Host) -> None:
                     f"{host.dist} ships skills that do not follow the Agent "
                     f"Skills specification ({VALIDATOR} also rejects unknown keys):"
                 ),
+            )
+        )
+
+
+def assert_includes_resolve(host: Host) -> None:
+    """Fail unless every ``{{include <path>}}`` in the host's prompts resolves.
+
+    Reads each skill, doc, rule, and agent as printing or installing it would,
+    so a missing fragment, a path outside the prompts package, a fragment with
+    frontmatter or an include of its own, or a directive that is not alone on
+    its line fails here before a model meets it. All of them are reported at
+    once, each with its file and line.
+    """
+    violations: list[Violation] = []
+    for source in dict.fromkeys(_sources(host)):
+        try:
+            read_prompt(host, source)
+        except SpecError as exc:
+            violations.extend(exc.violations)
+    if violations:
+        raise AssertionError(
+            report(
+                violations,
+                header=f"{host.dist} prompts have includes that do not resolve:",
             )
         )
 
