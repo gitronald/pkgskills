@@ -1,8 +1,8 @@
 ---
 id: 21
 slug: shared-fragments
-status: draft
-branch:
+status: active
+branch: feature/021-shared-fragments
 created: 2026-12-16T08:30:41-08:00
 concluded:
 pr:
@@ -101,3 +101,11 @@ The two are complements, and the README should say when to use each:
 - A fragment edit changes every prompt that includes it, out of sight of the
   file being edited. The testing helper catches breakage, not a change in
   meaning; the README should say to grep for a fragment's users before editing
+
+## Log
+
+- **2026-12-29T14:08:42-08:00** — Activated.
+  - Branch: `feature/021-shared-fragments`
+  - Base: `dev` at `7a4d4cd`
+  - Worktree: `.worktrees/021-shared-fragments`
+  - PR: pending
