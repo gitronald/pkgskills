@@ -57,6 +57,25 @@ with no model in the loop, and the spec's directory rule does not reach them —
 so they stay flat files under `rules/` and `agents/`. A reference that belongs
 to no skill has nowhere to live either, and stays wherever the host puts it.
 
+### Where shared fragments live
+
+A [shared fragment](../README.md#shared-fragments) is included by several prompts, so
+it belongs to no one skill. Keep fragments outside every skill directory, in a folder
+of their own:
+
+```
+yourtool/
+└── prompts/
+    ├── shared/check-title.md         # {{include shared/check-title.md}}
+    └── skills/
+        ├── add/SKILL.md
+        └── close/SKILL.md
+```
+
+`shared/` is a convention; the directive takes any path under `prompts`. A fragment
+is not declared on the `Host`, and the spec check does not read it as a skill.
+`assert_includes_resolve(host)` is what checks it.
+
 ### The `skills/` group is optional
 
 `pkgskills` never looks for a `skills/` segment; a source's path matters only in

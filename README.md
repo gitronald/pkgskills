@@ -108,7 +108,8 @@ with another skill's name; `Host` rejects that at construction, as it rejects a
 A body must not point at a file by a path relative to the stub: after
 `install` the stub is alone in its directory and there is nothing there to
 read. Ship the file as a `Doc` and refer to it as `{cli} doc <name>` — see
-[Documents](#documents).
+[Documents](#documents) — or, for a short passage every run needs, include it in
+the body: see [Shared fragments](#shared-fragments).
 
 Set `render_cli=True` on an artifact or doc whose body uses the `{cli}`
 placeholder; it is rendered as `yourtool` for a global install and
@@ -257,7 +258,52 @@ A host that would rather keep a print command of its own can: build the body
 with `pkgskills.render_prompt(text, host.invocation(mode))` and get `mode` from
 `pkgskills.printing_mode(host, root)`, which is what `skill` and `doc` use — the
 installed mode when there is one, the host's default before the first install.
-Resolving it any other way prints commands that do not run.
+Resolving it any other way prints commands that do not run. `render_prompt` takes
+text and no host, so it leaves an [include](#shared-fragments) line as it is.
+
+## Shared fragments
+
+A passage that several prompts need can be written once, as a markdown file under
+`prompts`, and included by each of them:
+
+```markdown
+## Before you start
+
+{{include shared/check-title.md}}
+```
+
+The line is replaced by the file's text, so the printed body is complete and no
+step depends on a second command. It works in skills, docs, rules, and agents. The
+path is relative to the `prompts` package, and the fragment is included before
+`{cli}` is substituted, so it can use `{cli}` and renders as the prompt around it
+does.
+
+Use a fragment for what every run must do, and a `Doc` for what only some runs need:
+
+| | Shared fragment | Doc |
+|---|---|---|
+| Arrives | in the printed body, always | when the model runs `{cli} doc <name>` |
+| Suits | short, required steps shared by several prompts | long or conditional material, or material a subagent loads |
+| Costs | a longer body on every run | a command, and a step the model can skip |
+
+The rules are strict, so that a mistake is an error and never a directive printed to
+a model:
+
+- The directive stands alone on its line, unindented. One that is indented or in
+  the middle of a sentence is refused, and there is no escape for printing one
+- The path uses letters, digits, `_`, `.`, `-`, and `/`, and stays inside `prompts`
+- A fragment is plain markdown: no frontmatter, and no include of its own
+- Frontmatter is never expanded
+
+`skill`, `doc`, `rule`, and `agent` print the reason and exit 1 when an include does
+not resolve. Call `assert_includes_resolve(HOST)` in the host's own tests to find it
+[before a release](#testing-a-host).
+
+Editing a fragment changes every prompt that includes it, and nothing in the file
+says which those are. Search the prompts for its path before you edit it. An
+installed rule or agent that includes it reads `drifted` until the next `install`,
+as it does when its own source changes. A skill's stub holds no body, so it is
+unaffected.
 
 ### One skill of several
 
@@ -751,6 +797,7 @@ source and line of every mention that no longer reaches anything:
 ```python
 def test_prompts_are_well_formed() -> None:
     assert_spec_conformant(HOST)
+    assert_includes_resolve(HOST)
     assert_prompt_commands(HOST, app)
 ```
 
@@ -760,6 +807,11 @@ mode") is talking *about* the token, so the words after it are not read as a
 command path. `pkgskills.testing.prompt_commands(host)` returns the same
 mentions as `PromptCommand` records (source, line, command path, declared
 argument) for a suite that wants to assert something else about them.
+
+`pkgskills.testing.assert_includes_resolve(host)` reads every skill, doc, rule, and
+agent with its [shared fragments](#shared-fragments) in place, and fails with the
+file and line of each include that does not resolve. `assert_prompt_commands` reads
+the fragments too, and reports a stale command under the fragment's own path.
 
 ## Development
 
