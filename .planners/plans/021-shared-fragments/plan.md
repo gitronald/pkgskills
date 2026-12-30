@@ -112,3 +112,10 @@ The two are complements, and the README should say when to use each:
 - **2026-12-29T14:11:51-08:00** — Settled step 1. (1) Always on, with no host flag: a search of the current hosts' prompts found no body holding the literal text. (2) One level: a fragment with an include of its own is refused. (3) The `{{include <path>}}` form, which a downstream host has used before. Errors are `SpecError`, so every broken include in a body is reported at once with its file and line, and the printing commands exit 1 with that report instead of a traceback. A spaced `{{ include path }}` is refused too, since it would otherwise print raw. Beyond the plan: `prompt_commands` and `assert_prompt_commands` now read included fragments, because a command moved from a doc into a fragment would otherwise stop being checked.
 - **2026-12-29T14:11:59-08:00** — PR opened: https://github.com/gitronald/pkgskills/pull/51
 - **2026-12-29T14:13:22-08:00** — Implemented: 3 commits ahead of `dev`.
+- **2026-12-29T16:54:46-08:00** — Review follow-up at medium level on PR #51: 7 findings, 5 fixed with regression tests, 2 left.
+  - Fixed: `install` wrote the skill stubs before a broken include in a rule or agent raised, and a named local `uninstall` removed files before it did. Both now render everything first and refuse with the tree as it was, and the uninstall dry run refuses too.
+  - Fixed: `install`, `install --check`, and `uninstall` print the reason and exit 1 where they printed a traceback.
+  - Fixed: `prompt_commands` read includes the renderer refuses, and includes in frontmatter. It now uses the renderer's own check. A fragment that is also a doc is listed once.
+  - No change: an unrelated token such as `{{included_files}}` is refused as a malformed include, as planned and as the changelog says. The path check that repeats one line of `host.py` stays.
+  - Checks: ruff check, ruff format, pyrefly, and 704 tests pass.
+  - Not done here: the minor release in step 5 of the approach. The changelog entry is under `[Unreleased]`.
