@@ -25,11 +25,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pkgskills.frontmatter import split_frontmatter
 from pkgskills.harness import Kind
 from pkgskills.host import CLI_TOKEN, Host, Skill
-from pkgskills.spec import SPEC, VALIDATOR, report
+from pkgskills.rendering import include_path, read_fragment, read_prompt
+from pkgskills.spec import SPEC, VALIDATOR, SpecError, Violation, report
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import pytest
     import typer
 
@@ -151,6 +155,27 @@ def _sources(host: Host) -> list[str]:
     return out
 
 
+def _lines(host: Host, source: str) -> Iterator[tuple[str, int, str]]:
+    """``source``'s lines as ``(file, line number, text)``, fragments in place.
+
+    A fragment's lines keep its own path and numbering, since that is the file
+    to fix. An include the renderer refuses, or one in the frontmatter, stays as
+    written: :func:`assert_includes_resolve` is what reports it.
+    """
+    text = host.read(source)
+    front, _ = split_frontmatter(text)
+    body_after = front.raw.count("\n") if front else 0
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        path = include_path(line) if lineno > body_after else None
+        if path is not None:
+            fragment = read_fragment(host, path, f"{source}:{lineno}")
+            if not isinstance(fragment, Violation):
+                for number, inner in enumerate(fragment.splitlines(), start=1):
+                    yield path, number, inner
+                continue
+        yield source, lineno, line
+
+
 def _after_token(text: str) -> list[str]:
     """The remainder of ``text`` after each ``{cli}`` it contains."""
     out: list[str] = []
@@ -182,12 +207,14 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
 
     Scanning is by declaration, not by ``render_cli``: a body that carries the
     token without opting into substitution has a problem of its own, and one
-    that opts in has its commands checked either way.
+    that opts in has its commands checked either way. A shared fragment is
+    scanned where it is included, under its own path. The same mention on the same
+    line is listed once, however many prompts include the file it is in.
     """
     found: list[PromptCommand] = []
     for source in _sources(host):
         fenced = False
-        for lineno, line in enumerate(host.read(source).splitlines(), start=1):
+        for origin, lineno, line in _lines(host, source):
             if line.lstrip().startswith(_FENCE):
                 fenced = not fenced
                 continue
@@ -198,10 +225,10 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
                 tokens, argument = mention
                 found.append(
                     PromptCommand(
-                        source=source, line=lineno, tokens=tokens, argument=argument
+                        source=origin, line=lineno, tokens=tokens, argument=argument
                     )
                 )
-    return found
+    return list(dict.fromkeys(found))
 
 
 def _declared_names(host: Host, command: str) -> tuple[str, ...]:
@@ -263,6 +290,30 @@ def assert_spec_conformant(host: Host) -> None:
                     f"{host.dist} ships skills that do not follow the Agent "
                     f"Skills specification ({VALIDATOR} also rejects unknown keys):"
                 ),
+            )
+        )
+
+
+def assert_includes_resolve(host: Host) -> None:
+    """Fail unless every ``{{include <path>}}`` in the host's prompts resolves.
+
+    Reads each skill, doc, rule, and agent as printing or installing it would,
+    so a missing fragment, a path outside the prompts package, a fragment with
+    frontmatter or an include of its own, or a directive that is not alone on
+    its line fails here before a model meets it. All of them are reported at
+    once, each with its file and line.
+    """
+    violations: list[Violation] = []
+    for source in dict.fromkeys(_sources(host)):
+        try:
+            read_prompt(host, source)
+        except SpecError as exc:
+            violations.extend(exc.violations)
+    if violations:
+        raise AssertionError(
+            report(
+                violations,
+                header=f"{host.dist} prompts have includes that do not resolve:",
             )
         )
 

@@ -8,11 +8,108 @@ renderer returns is exactly what ``install`` writes and exactly what
 from __future__ import annotations
 
 import json
+import re
+from pathlib import PurePosixPath
 
-from pkgskills.frontmatter import split_frontmatter
+from pkgskills.frontmatter import Frontmatter, split_frontmatter
 from pkgskills.host import CLI_TOKEN, Agent, Artifact, Doc, Host, Mode, Rule, Skill
-from pkgskills.spec import SPEC, SpecError
+from pkgskills.spec import SPEC, SpecError, Violation
 from pkgskills.stamp import place_stamp, render_stamp
+
+# A directive is a whole line: `{{include shared/title-check.md}}`.
+_INCLUDE = re.compile(r"\{\{include ([\w./-]+)\}\}[ \t]*")
+# What an author meant as a directive, valid or not. A spaced `{{ include` counts
+# only with a bare path after it, since template languages quote theirs.
+_INCLUDE_LIKE = re.compile(r"\{\{(?:include|\s+include\s+[\w./-]+\s*\}\})")
+
+
+def include_path(line: str) -> str | None:
+    """The fragment path ``line`` includes, or ``None`` when it is no directive."""
+    match = _INCLUDE.fullmatch(line)
+    return match.group(1) if match else None
+
+
+def read_fragment(host: Host, path: str, where: str) -> str | Violation:
+    """The text of the fragment at ``path``, or why it cannot be included."""
+    pure = PurePosixPath(path)
+    if pure.is_absolute() or ".." in pure.parts:
+        return Violation(
+            where=where,
+            rule="include-outside-prompts",
+            detail=f"includes {path!r}, which is not a path inside {host.prompts}",
+            fix="give the path relative to the prompts package, without `..`",
+        )
+    if not host.has_source(path):
+        return Violation(
+            where=where,
+            rule="include-missing",
+            detail=f"includes {path!r}, and {host.prompts} has no such file",
+            fix="ship the fragment as package data, or fix the path",
+        )
+    text = host.read(path)
+    if split_frontmatter(text)[0] is not None:
+        return Violation(
+            where=where,
+            rule="include-frontmatter",
+            detail=f"includes {path!r}, which has frontmatter",
+            fix="remove the block; a fragment is plain markdown",
+        )
+    if _INCLUDE_LIKE.search(text):
+        return Violation(
+            where=where,
+            rule="include-nested",
+            detail=f"includes {path!r}, which has an include of its own",
+            fix="include both fragments from the prompt; fragments do not nest",
+        )
+    return text.rstrip("\n")
+
+
+def read_prompt(host: Host, source: str) -> tuple[Frontmatter | None, str]:
+    """``source`` split into its frontmatter and its body, fragments included.
+
+    Each ``{{include <path>}}`` line of the body is replaced by that fragment's
+    text, before any ``{cli}`` substitution, so a fragment renders as the prompt
+    around it does. The frontmatter is never expanded. Raises :class:`SpecError`
+    naming every include that cannot be resolved, so no body is returned with a
+    directive left in it.
+    """
+    front, body = split_frontmatter(host.read(source))
+    offset = front.raw.count("\n") if front else 0
+    lines: list[str] = []
+    violations: list[Violation] = []
+    for lineno, line in enumerate(body.split("\n"), start=offset + 1):
+        where = f"{source}:{lineno}"
+        path = include_path(line)
+        if path is not None:
+            fragment = read_fragment(host, path, where)
+            if isinstance(fragment, Violation):
+                violations.append(fragment)
+            else:
+                lines.append(fragment)
+        elif _INCLUDE_LIKE.search(line):
+            violations.append(
+                Violation(
+                    where=where,
+                    rule="include-malformed",
+                    detail=f"{line.strip()!r} is not an include directive",
+                    fix=(
+                        "write `{{include <path>}}` alone on its line, unindented, "
+                        "with a path of letters, digits, `_`, `.`, `-`, and `/`"
+                    ),
+                )
+            )
+        else:
+            lines.append(line)
+    if violations:
+        raise SpecError(violations, header=f"{source} has includes that do not resolve")
+    return front, "\n".join(lines)
+
+
+def _finish(body: str, invocation: str | None) -> str:
+    """``body`` with ``{cli}`` rendered and its surrounding whitespace trimmed."""
+    if invocation is not None:
+        body = body.replace(CLI_TOKEN, invocation)
+    return body.strip() + "\n"
 
 
 def render_prompt(text: str, invocation: str | None = None) -> str:
@@ -20,18 +117,18 @@ def render_prompt(text: str, invocation: str | None = None) -> str:
 
     ``invocation`` is the mode-correct prefix to substitute; ``None`` leaves
     the placeholder untouched for bodies that never opted in. Surrounding
-    whitespace is trimmed and a single trailing newline ensured.
+    whitespace is trimmed and a single trailing newline ensured. ``text`` comes
+    with no host to read a fragment from, so an include line is left as it is.
     """
     _, body = split_frontmatter(text)
-    if invocation is not None:
-        body = body.replace(CLI_TOKEN, invocation)
-    return body.strip() + "\n"
+    return _finish(body, invocation)
 
 
 def skill_body(host: Host, skill: Skill, source: str, mode: Mode) -> str:
     """The printable body of one skill source."""
     inv = host.invocation(mode) if host.renders_cli(skill) else None
-    return render_prompt(host.read(source), inv)
+    _, body = read_prompt(host, source)
+    return _finish(body, inv)
 
 
 def doc_body(host: Host, doc: Doc, mode: Mode) -> str:
@@ -42,7 +139,8 @@ def doc_body(host: Host, doc: Doc, mode: Mode) -> str:
     to come out the same way in both.
     """
     inv = host.invocation(mode) if host.renders_cli(doc) else None
-    return render_prompt(host.read(doc.source), inv)
+    _, body = read_prompt(host, doc.source)
+    return _finish(body, inv)
 
 
 def _single_line(text: str) -> str:
@@ -191,16 +289,14 @@ def render_copy(
 ) -> str:
     """The installed text of a rule or agent: the source, with the stamp in frontmatter.
 
+    Shared fragments are included, so editing one makes the installed copy drift.
     A source with no block gains one. With ``stamp`` off, the source's own block
     and body, for printing. ``named`` is as for :func:`render_stub`: the stamp
     records that a named install wrote the copy.
     """
-    text = host.read(art.source)
-    front, body = split_frontmatter(text)
-    if host.renders_cli(art):
-        body = body.replace(CLI_TOKEN, host.invocation(mode))
+    front, body = read_prompt(host, art.source)
+    body = _finish(body, host.invocation(mode) if host.renders_cli(art) else None)
     raw = front.raw if front else ""
-    body = body.strip() + "\n"
     if not stamp:
         return f"{raw}\n{body}" if raw else body
     violations = SPEC.check_copy(art.source, front)

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import typer
@@ -26,6 +26,7 @@ from pkgskills import project
 from pkgskills.harness import Kind
 from pkgskills.host import Agent, Artifact, Host, Mode, Rule
 from pkgskills.rendering import doc_body, render_copy, skill_body
+from pkgskills.spec import SpecError
 from pkgskills.stamp import pkgskills_version
 
 ENTRY_POINT_GROUP = "pkgskills.hosts"
@@ -35,13 +36,19 @@ def _err(message: str) -> None:
     typer.echo(message, err=True)
 
 
-def _print_prompt(text: str) -> None:
+def _print_prompt(render: Callable[[], str]) -> None:
     """Print a prompt body, degrading rather than crashing on a narrow stdout.
 
     Bodies use characters beyond legacy console code pages. A traceback here
     would zero out the stub's only delivery path, so undecodable characters
-    are escaped instead.
+    are escaped instead. A body that cannot be rendered, as when it includes a
+    fragment that is not there, prints only the reason.
     """
+    try:
+        text = render()
+    except SpecError as exc:
+        _err(str(exc))
+        raise typer.Exit(1) from None
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if reconfigure is not None:
         reconfigure(errors="backslashreplace")
@@ -80,7 +87,8 @@ def _skill_command(app: typer.Typer, host: Host) -> None:
         except KeyError:
             _err(f"unknown skill {name!r}; choose from: " + ", ".join(bodies))
             raise typer.Exit(1) from None
-        _print_prompt(skill_body(host, skill_, source, _printing_mode(host, skill_)))
+        mode = _printing_mode(host, skill_)
+        _print_prompt(lambda: skill_body(host, skill_, source, mode))
 
     app.command("skill")(skill)
 
@@ -118,7 +126,8 @@ def _doc_command(app: typer.Typer, host: Host) -> None:
             if declared.skill is not None
             else None
         )
-        _print_prompt(doc_body(host, declared, _printing_mode(host, owner)))
+        mode = _printing_mode(host, owner)
+        _print_prompt(lambda: doc_body(host, declared, mode))
 
     app.command("doc")(doc)
 
@@ -152,7 +161,8 @@ def _copy_command(app: typer.Typer, host: Host, kind: Kind) -> None:
             raise typer.Exit(1) from None
         if not isinstance(art, Rule | Agent):  # pragma: no cover - kinds are copies
             raise typer.Exit(1)
-        _print_prompt(render_copy(host, art, _printing_mode(host, art), stamp=False))
+        mode = _printing_mode(host, art)
+        _print_prompt(lambda: render_copy(host, art, mode, stamp=False))
 
     show.__doc__ = f"Print a bundled {kind.value} definition."
     app.command(kind.value)(show)
@@ -384,7 +394,11 @@ def run_check(
         f"{host.dist} {host.resolved_version()} via pkgskills {pkgskills_version()}, "
         f"harness {', '.join(h.name for h in host.harnesses)}"
     )
-    rows = install_mod.check(host, root, mode, names=names)
+    try:
+        rows = install_mod.check(host, root, mode, names=names)
+    except SpecError as exc:
+        _err(str(exc))
+        return False
     for row in rows:
         line = f"{row.status:<8}{row.mode:<7}{_relative(row.path, root)}"
         if row.reason:
@@ -498,6 +512,9 @@ def run_install(
                 f"cannot write {where}: {exc.reason}. --force does not "
                 f"change that; {fix}, then install again."
             )
+        raise typer.Exit(1) from None
+    except SpecError as exc:
+        _err(str(exc))
         raise typer.Exit(1) from None
     except OSError as exc:
         _err(f"cannot write: {exc}")
@@ -623,6 +640,9 @@ def run_uninstall(
     """
     try:
         report = install_mod.uninstall(host, root, mode, names=names, dry_run=not yes)
+    except SpecError as exc:
+        _err(str(exc))
+        raise typer.Exit(1) from None
     except OSError as exc:
         _err(f"cannot remove: {exc}")
         raise typer.Exit(1) from None
