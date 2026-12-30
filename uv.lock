@@ -266,7 +266,7 @@ wheels = [
 
 [[package]]
 name = "pkgskills"
-version = "0.9.1a0"
+version = "0.9.1"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },
