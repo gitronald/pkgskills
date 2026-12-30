@@ -27,7 +27,7 @@ leaves a half-installed skill behind.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -35,6 +35,7 @@ from typing import Literal
 from pkgskills.harness import Harness, Kind
 from pkgskills.host import Artifact, Host, Line, Mode, Skill
 from pkgskills.rendering import render
+from pkgskills.spec import SpecError, Violation
 from pkgskills.stamp import (
     is_stamped,
     legacy_reason,
@@ -1014,6 +1015,24 @@ def remove_previous(
     return removed
 
 
+def require_renders(host: Host, artifacts: Iterable[Artifact], mode: Mode) -> None:
+    """Raise ``SpecError`` naming everything that keeps ``artifacts`` from rendering.
+
+    Called before the first write or removal, so a source that cannot be rendered
+    stops the run with the tree as it was.
+    """
+    violations: list[Violation] = []
+    for art in artifacts:
+        try:
+            render(host, art, mode)
+        except SpecError as exc:
+            violations.extend(exc.violations)
+    if violations:
+        raise SpecError(
+            violations, header=f"{host.dist} has sources that cannot be rendered"
+        )
+
+
 def install(
     host: Host,
     root: Path,
@@ -1040,12 +1059,14 @@ def install(
     one the host supports, or names a location that is really the global one —
     a local-only host must not be written under ``$HOME`` by a caller that
     bypassed the CLI's own check, and neither must a local stub replace the
-    global one.
+    global one. Raises :class:`~pkgskills.spec.SpecError`, also before writing
+    anything, when a source cannot be rendered.
     """
     require_mode(host, root, mode)
     names = tuple(names)
     placements = host.placements(names)
     guard(host, root, mode, force=force, names=names)
+    require_renders(host, host.select(names), mode)
     # Resolved before the first write, since afterwards the fresh files always
     # read as the requested mode.
     previous = installed_mode(host, root)
@@ -1162,12 +1183,16 @@ def uninstall(
 
     ``dry_run`` reports what would happen and changes nothing. Raises
     ``ValueError`` when ``mode`` is not one the host has a location for at
-    ``root``, as :func:`install` does.
+    ``root``, as :func:`install` does. Raises :class:`~pkgskills.spec.SpecError`
+    before removing anything, in a dry run too, when a file to be marked as
+    carried cannot be rendered.
     """
     require_mode(host, root, mode)
     names = tuple(names)
     selected = host.select(names)
     remaining = _remaining(host, mode, root, names)
+    if mode == "local":
+        require_renders(host, remaining, mode)
     going = [art for art in selected if art not in remaining]
     kept = tuple(
         path

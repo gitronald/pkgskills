@@ -15,10 +15,17 @@ from pkgskills.testing import Sandbox
 runner = CliRunner()
 
 
-def test_version_flag() -> None:
-    result = runner.invoke(cli.pkgskills_app, ["--version"])
+@pytest.mark.parametrize("flag", ["--version", "-V"])
+def test_version_flag(flag: str) -> None:
+    result = runner.invoke(cli.pkgskills_app, [flag])
     assert result.exit_code == 0
-    assert result.output.startswith("pkgskills ")
+    assert result.output == f"pkgskills {metadata.version('pkgskills')}\n"
+
+
+def test_version_flag_is_eager() -> None:
+    result = runner.invoke(cli.pkgskills_app, ["--version", "no-such-command"])
+    assert result.exit_code == 0
+    assert result.output == f"pkgskills {metadata.version('pkgskills')}\n"
 
 
 def test_no_subcommand_prints_help() -> None:
