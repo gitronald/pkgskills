@@ -394,7 +394,11 @@ def run_check(
         f"{host.dist} {host.resolved_version()} via pkgskills {pkgskills_version()}, "
         f"harness {', '.join(h.name for h in host.harnesses)}"
     )
-    rows = install_mod.check(host, root, mode, names=names)
+    try:
+        rows = install_mod.check(host, root, mode, names=names)
+    except SpecError as exc:
+        _err(str(exc))
+        return False
     for row in rows:
         line = f"{row.status:<8}{row.mode:<7}{_relative(row.path, root)}"
         if row.reason:
@@ -508,6 +512,9 @@ def run_install(
                 f"cannot write {where}: {exc.reason}. --force does not "
                 f"change that; {fix}, then install again."
             )
+        raise typer.Exit(1) from None
+    except SpecError as exc:
+        _err(str(exc))
         raise typer.Exit(1) from None
     except OSError as exc:
         _err(f"cannot write: {exc}")
@@ -633,6 +640,9 @@ def run_uninstall(
     """
     try:
         report = install_mod.uninstall(host, root, mode, names=names, dry_run=not yes)
+    except SpecError as exc:
+        _err(str(exc))
+        raise typer.Exit(1) from None
     except OSError as exc:
         _err(f"cannot remove: {exc}")
         raise typer.Exit(1) from None

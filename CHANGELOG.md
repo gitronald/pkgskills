@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A prompt can include a shared fragment: a line `{{include <path>}}` in the body of
   a skill, doc, rule, or agent is replaced by that file's text, with the path relative
   to the host's `prompts` package. `{cli}` works inside a fragment. An include that
-  does not resolve raises `SpecError`, and the printing commands exit 1 with the reason.
+  does not resolve raises `SpecError`, and the commands exit 1 with the reason.
   A body that already holds the text `{{include` is now read as using it.
 - `pkgskills.testing.assert_includes_resolve(host)` fails a host's tests on any include
   that does not resolve. `assert_prompt_commands` and `prompt_commands` read included

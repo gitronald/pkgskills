@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from pkgskills import (
     check,
     install,
     typer_app,
+    uninstall,
 )
 from pkgskills.frontmatter import split_frontmatter
 from pkgskills.rendering import doc_body, render_copy, render_prompt, skill_body
@@ -223,6 +225,69 @@ def test_printing_a_broken_include_says_why_and_exits(
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
     assert result.stdout == ""
+    assert "[include-missing]" in result.stderr
+
+
+def files(root: Path) -> dict[str, str]:
+    """Every file under ``root`` and its text."""
+    return {
+        str(path.relative_to(root)): path.read_text(encoding="utf-8")
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_install_with_a_broken_include_writes_nothing(
+    make: MakeHost, box: Sandbox
+) -> None:
+    line = "{{include shared/none.md}}\n"
+    agent = "---\nname: helper\ndescription: Helps.\n---\n"
+    host = make({"rule.md": line, "agent.md": agent + line})
+    before = files(box.repo)
+    with pytest.raises(SpecError) as exc:
+        install(host, box.repo, "local")
+    # Both are named, so the author sees every one at once.
+    assert [v.where for v in exc.value.violations] == ["rule.md:1", "agent.md:5"]
+    assert files(box.repo) == before
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_named_uninstall_with_a_broken_include_removes_nothing(
+    dry_run: bool, make: MakeHost, prompts: Path, box: Sandbox
+) -> None:
+    two = Skill(name="two", sources=("two/SKILL.md",), needs=("rule",))
+    text = SKILL.replace("name: one", "name: two") + "two\n"
+    host = make({"two/SKILL.md": text})
+    host = replace(host, artifacts=(*host.artifacts, two))
+    install(host, box.repo, "local")
+    before = files(box.repo)
+    (prompts / "rule.md").write_text("{{include shared/none.md}}\n", encoding="utf-8")
+    with pytest.raises(SpecError):
+        uninstall(host, box.repo, "local", names=["one"], dry_run=dry_run)
+    assert files(box.repo) == before
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["install", "--local"],
+        ["install", "--check"],
+        ["uninstall", "one", "--local"],
+        ["uninstall", "one", "--local", "--yes"],
+    ],
+)
+def test_a_broken_include_is_a_reason_and_not_a_traceback(
+    args: list[str], make: MakeHost, prompts: Path, box: Sandbox
+) -> None:
+    two = Skill(name="two", sources=("two/SKILL.md",), needs=("rule",))
+    text = SKILL.replace("name: one", "name: two") + "two\n"
+    host = make({"two/SKILL.md": text})
+    host = replace(host, artifacts=(*host.artifacts, two))
+    install(host, box.repo, "local")
+    (prompts / "rule.md").write_text("{{include shared/none.md}}\n", encoding="utf-8")
+    result = CliRunner().invoke(typer_app(host), args)
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
     assert "[include-missing]" in result.stderr
 
 

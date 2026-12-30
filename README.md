@@ -296,7 +296,8 @@ a model:
 - Frontmatter is never expanded
 
 `skill`, `doc`, `rule`, and `agent` print the reason and exit 1 when an include does
-not resolve. Call `assert_includes_resolve(HOST)` in the host's own tests to find it
+not resolve. So do `install`, `install --check`, and `uninstall` when they have to
+render a rule or agent that holds one, and nothing is written or removed. Call `assert_includes_resolve(HOST)` in the host's own tests to find it
 [before a release](#testing-a-host).
 
 Editing a fragment changes every prompt that includes it, and nothing in the file
