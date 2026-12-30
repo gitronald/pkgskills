@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Maintenance: upgraded the project tooling to repotemplates 0.22.2 (the publish
+  workflow checks that the tag names the built version, the ruff pre-commit hook at
+  v0.17.8) and relocked the dependencies. No change to the package's behavior.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added
