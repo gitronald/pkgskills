@@ -25,9 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pkgskills.frontmatter import split_frontmatter
 from pkgskills.harness import Kind
 from pkgskills.host import CLI_TOKEN, Host, Skill
-from pkgskills.rendering import include_path, read_prompt
+from pkgskills.rendering import include_path, read_fragment, read_prompt
 from pkgskills.spec import SPEC, VALIDATOR, SpecError, Violation, report
 
 if TYPE_CHECKING:
@@ -158,16 +159,21 @@ def _lines(host: Host, source: str) -> Iterator[tuple[str, int, str]]:
     """``source``'s lines as ``(file, line number, text)``, fragments in place.
 
     A fragment's lines keep its own path and numbering, since that is the file
-    to fix. An include that does not resolve stays as written:
-    :func:`assert_includes_resolve` is what reports it.
+    to fix. An include the renderer refuses, or one in the frontmatter, stays as
+    written: :func:`assert_includes_resolve` is what reports it.
     """
-    for lineno, line in enumerate(host.read(source).splitlines(), start=1):
-        fragment = include_path(line)
-        if fragment is None or not host.has_source(fragment):
-            yield source, lineno, line
-            continue
-        for number, text in enumerate(host.read(fragment).splitlines(), start=1):
-            yield fragment, number, text
+    text = host.read(source)
+    front, _ = split_frontmatter(text)
+    body_after = front.raw.count("\n") if front else 0
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        path = include_path(line) if lineno > body_after else None
+        if path is not None:
+            fragment = read_fragment(host, path, f"{source}:{lineno}")
+            if not isinstance(fragment, Violation):
+                for number, inner in enumerate(fragment.splitlines(), start=1):
+                    yield path, number, inner
+                continue
+        yield source, lineno, line
 
 
 def _after_token(text: str) -> list[str]:
@@ -202,8 +208,8 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
     Scanning is by declaration, not by ``render_cli``: a body that carries the
     token without opting into substitution has a problem of its own, and one
     that opts in has its commands checked either way. A shared fragment is
-    scanned where it is included, and a mention in one is listed once, under the
-    fragment's own path, however many prompts include it.
+    scanned where it is included, under its own path. The same mention on the same
+    line is listed once, however many prompts include the file it is in.
     """
     found: list[PromptCommand] = []
     for source in _sources(host):
@@ -217,12 +223,12 @@ def prompt_commands(host: Host) -> list[PromptCommand]:
                 if mention is None:
                     continue
                 tokens, argument = mention
-                command = PromptCommand(
-                    source=origin, line=lineno, tokens=tokens, argument=argument
+                found.append(
+                    PromptCommand(
+                        source=origin, line=lineno, tokens=tokens, argument=argument
+                    )
                 )
-                if origin == source or command not in found:
-                    found.append(command)
-    return found
+    return list(dict.fromkeys(found))
 
 
 def _declared_names(host: Host, command: str) -> tuple[str, ...]:

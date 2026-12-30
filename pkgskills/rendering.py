@@ -29,7 +29,7 @@ def include_path(line: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _read_fragment(host: Host, path: str, where: str) -> str | Violation:
+def read_fragment(host: Host, path: str, where: str) -> str | Violation:
     """The text of the fragment at ``path``, or why it cannot be included."""
     pure = PurePosixPath(path)
     if pure.is_absolute() or ".." in pure.parts:
@@ -81,7 +81,7 @@ def read_prompt(host: Host, source: str) -> tuple[Frontmatter | None, str]:
         where = f"{source}:{lineno}"
         path = include_path(line)
         if path is not None:
-            fragment = _read_fragment(host, path, where)
+            fragment = read_fragment(host, path, where)
             if isinstance(fragment, Violation):
                 violations.append(fragment)
             else:

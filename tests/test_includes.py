@@ -331,3 +331,35 @@ def test_the_command_scan_leaves_a_broken_include_to_its_own_check(
 ) -> None:
     host = make({"doc.md": "{{include shared/none.md}}\n`{cli} install`\n"})
     assert [cmd.line for cmd in prompt_commands(host)] == [2]
+
+
+@pytest.mark.parametrize("path", ["../outside.md", "meta.md", "nested.md"])
+def test_the_command_scan_reads_only_what_the_renderer_includes(
+    path: str, make: MakeHost, prompts: Path
+) -> None:
+    host = make(
+        {
+            "doc.md": f"{{{{include {path}}}}}\n",
+            "meta.md": "---\nname: x\n---\n`{cli} nonexistent`\n",
+            "nested.md": "{{include meta.md}}\n`{cli} nonexistent`\n",
+        }
+    )
+    outside = prompts.parent / "outside.md"
+    outside.write_text("`{cli} nonexistent`\n", encoding="utf-8")
+    assert prompt_commands(host) == []
+
+
+def test_the_command_scan_does_not_expand_frontmatter(make: MakeHost) -> None:
+    rule = "---\nnote: |\n{{include shared/step.md}}\n---\nrule\n"
+    host = make({"rule.md": rule, "shared/step.md": STEP})
+    assert prompt_commands(host) == []
+
+
+def test_a_fragment_that_is_also_a_doc_is_listed_once(make: MakeHost) -> None:
+    host = make(
+        {
+            "one/SKILL.md": SKILL + "{{include doc.md}}\n",
+            "doc.md": "`{cli} install`\n",
+        }
+    )
+    assert [(cmd.source, cmd.line) for cmd in prompt_commands(host)] == [("doc.md", 1)]
