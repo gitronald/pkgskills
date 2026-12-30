@@ -1,10 +1,10 @@
 ---
 id: 21
 slug: shared-fragments
-status: implemented
+status: done
 branch: feature/021-shared-fragments
 created: 2026-12-16T08:30:41-08:00
-concluded:
+concluded: 2026-12-29T16:54:21-08:00
 pr: https://github.com/gitronald/pkgskills/pull/51
 ---
 
@@ -119,3 +119,11 @@ The two are complements, and the README should say when to use each:
   - No change: an unrelated token such as `{{included_files}}` is refused as a malformed include, as planned and as the changelog says. The path check that repeats one line of `host.py` stays.
   - Checks: ruff check, ruff format, pyrefly, and 704 tests pass.
   - Not done here: the minor release in step 5 of the approach. The changelog entry is under `[Unreleased]`.
+
+## Retrospective
+
+- The design held: one expansion function called from the three renderers, always on and one level deep, with no host flag needed
+- The plan treated a broken include as a printing problem. A rule or agent is also rendered by `install`, `install --check`, and `uninstall`, and those paths had partial writes and tracebacks until the review. A new error raised at render time needs every caller of `render` traced, not only the ones that print
+- Rendering everything before the first write also covers an older case: a rule or agent whose frontmatter cannot take the stamp no longer stops an install halfway
+- The testing helper first had its own, looser reading of an include. Sharing the renderer's check removed the difference; a helper that checks a behavior should call the code that has it
+- The minor release is still to be cut, and hosts can move text from docs to fragments only after it
