@@ -292,7 +292,8 @@ a model:
 - The directive stands alone on its line, unindented. One that is indented or in
   the middle of a sentence is refused, and there is no escape for printing one
 - The path uses letters, digits, `_`, `.`, `-`, and `/`, and stays inside `prompts`
-- A fragment is plain markdown: no frontmatter, and no include of its own
+- A fragment is plain markdown: no frontmatter, and no include of its own. Write a
+  horizontal rule on its first line as `***`, since `---` there opens frontmatter
 - Frontmatter is never expanded
 
 `skill`, `doc`, `rule`, and `agent` print the reason and exit 1 when an include does

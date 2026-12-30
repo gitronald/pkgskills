@@ -51,8 +51,11 @@ def read_fragment(host: Host, path: str, where: str) -> str | Violation:
         return Violation(
             where=where,
             rule="include-frontmatter",
-            detail=f"includes {path!r}, which has frontmatter",
-            fix="remove the block; a fragment is plain markdown",
+            detail=f"includes {path!r}, which opens with a `---` block",
+            fix=(
+                "remove the block if it is frontmatter, or write a horizontal rule "
+                "there as `***`; a fragment is plain markdown"
+            ),
         )
     if _INCLUDE_LIKE.search(text):
         return Violation(

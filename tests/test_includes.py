@@ -171,6 +171,19 @@ def test_an_include_that_does_not_resolve_is_refused(
     assert rules_broken(host) == [("one/SKILL.md:7", rule)]
 
 
+def test_a_fragment_opening_with_a_rule_is_told_how_to_keep_it(
+    make: MakeHost,
+) -> None:
+    line = "{{include shared/ruled.md}}\n"
+    ruled = "---\ntext\n\n---\nmore\n"
+    skill = {"one/SKILL.md": SKILL + line}
+    host = make(skill | {"shared/ruled.md": ruled})
+    with pytest.raises(SpecError, match=r"write a horizontal rule there as `\*\*\*`"):
+        body(host)
+    fixed = ruled.replace("---", "***", 1)
+    assert body(make(skill | {"shared/ruled.md": fixed})) == fixed
+
+
 def test_every_broken_include_in_a_body_is_named(make: MakeHost) -> None:
     host = make({"one/SKILL.md": SKILL + "{{include a.md}}\n\n{{include b.md}}\n"})
     assert rules_broken(host) == [
